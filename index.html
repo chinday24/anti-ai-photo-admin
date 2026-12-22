@@ -363,65 +363,132 @@
         return { isAdmin: false, isSuperAdmin: false };
       }
 
-      async function loadAllData() {
+      async function fetchCollectionWithFallback(colName, orderField, maxCount = 200) {
+        try {
+          return await getDocs(
+            query(collection(db, colName), orderBy(orderField, 'desc'), limit(maxCount))
+          );
+        } catch (err) {
+          const code = err && err.code ? String(err.code) : '';
+          // Fall back to unordered bounded query when missing index or field
+          if (code === 'failed-precondition' || code === 'invalid-argument') {
+            return await getDocs(query(collection(db, colName), limit(maxCount)));
+          }
+          throw err;
+        }
+      }
+
+      async function loadAllData(retriedAfterRefresh = false) {
         if (!state.isAdmin) return;
         state.loadingData = true;
         state.dataError = '';
         render();
         try {
-          const [licSnap, trialSnap] = await Promise.all([
-            getDocs(query(collection(db, LICENSES_COL), orderBy('createdAt', 'desc'), limit(200))),
-            getDocs(query(collection(db, TRIALS_COL), orderBy('updatedAt', 'desc'), limit(200))),
-          ]);
-
-          state.licenses = licSnap.docs.map((d) => {
-            const data = d.data() || {};
-            return {
-              key: typeof data.key === 'string' ? data.key : d.id,
-              label: typeof data.label === 'string' ? data.label : '',
-              status: data.status === 'revoked' ? 'revoked' : 'active',
-              isLifetime: Boolean(data.isLifetime),
-              expiresAtMs: toMillis(data.expiresAt),
-              durationDays: typeof data.durationDays === 'number' ? data.durationDays : 0,
-              maxDevices: typeof data.maxDevices === 'number' ? data.maxDevices : 1,
-              boundDevices: Array.isArray(data.boundDevices) ? data.boundDevices : [],
-              activatedAtMs: toMillis(data.activatedAt),
-              lastUsedAtMs: toMillis(data.lastUsedAt),
-              createdBy: typeof data.createdBy === 'string' ? data.createdBy : '',
-              createdAtMs: toMillis(data.createdAt),
-              updatedAtMs: toMillis(data.updatedAt),
-            };
-          });
-
-          state.trials = trialSnap.docs.map((d) => {
-            const data = d.data() || {};
-            const startedAtMs = toMillis(data.startedAt) ?? Date.now();
-            return {
-              machineId: typeof data.machineId === 'string' ? data.machineId : d.id,
-              cpuLabel: typeof data.cpuLabel === 'string' ? data.cpuLabel : '',
-              source: data.source === 'hardware_cpu' ? 'hardware_cpu' : 'browser_fallback',
-              startedAtMs,
-              expiresAtMs: toMillis(data.expiresAt) ?? startedAtMs + TRIAL_DURATION_MS,
-              lastSeenAtMs: toMillis(data.lastSeenAt) ?? startedAtMs,
-              blocked: Boolean(data.blocked),
-              updatedAtMs: toMillis(data.updatedAt) ?? startedAtMs,
-            };
-          });
-
+          const tasks = [
+            fetchCollectionWithFallback(LICENSES_COL, 'createdAt', 200),
+            fetchCollectionWithFallback(TRIALS_COL, 'updatedAt', 200),
+          ];
           if (state.isSuperAdmin) {
-            const admSnap = await getDocs(query(collection(db, ADMINS_COL), limit(50)));
-            state.admins = admSnap.docs.map((d) => {
-              const data = d.data() || {};
-              return {
-                uid: d.id,
-                email: typeof data.email === 'string' ? data.email : '',
-                role: data.role === 'superadmin' ? 'superadmin' : 'admin',
-                addedBy: typeof data.addedBy === 'string' ? data.addedBy : '',
-                createdAtMs: toMillis(data.createdAt),
-              };
-            });
+            tasks.push(getDocs(query(collection(db, ADMINS_COL), limit(50))));
+          }
+
+          const results = await Promise.allSettled(tasks);
+          const licRes = results[0];
+          const trialRes = results[1];
+          const admRes = state.isSuperAdmin ? results[2] : null;
+
+          const failedErrors = [];
+          const hasPermError = results.some(
+            (r) =>
+              r.status === 'rejected' &&
+              (r.reason?.code === 'permission-denied' ||
+                String(r.reason?.message || '').toLowerCase().includes('permission'))
+          );
+
+          if (hasPermError && !retriedAfterRefresh && state.user) {
+            try {
+              await state.user.getIdToken(true);
+              return await loadAllData(true);
+            } catch {
+              // continue to report actual errors below
+            }
+          }
+
+          if (licRes.status === 'fulfilled') {
+            state.licenses = licRes.value.docs
+              .map((d) => {
+                const data = d.data() || {};
+                return {
+                  key: typeof data.key === 'string' ? data.key : d.id,
+                  label: typeof data.label === 'string' ? data.label : '',
+                  status: data.status === 'revoked' ? 'revoked' : 'active',
+                  isLifetime: Boolean(data.isLifetime),
+                  expiresAtMs: toMillis(data.expiresAt),
+                  durationDays: typeof data.durationDays === 'number' ? data.durationDays : 0,
+                  maxDevices: typeof data.maxDevices === 'number' ? data.maxDevices : 1,
+                  boundDevices: Array.isArray(data.boundDevices) ? data.boundDevices : [],
+                  activatedAtMs: toMillis(data.activatedAt),
+                  lastUsedAtMs: toMillis(data.lastUsedAt),
+                  createdBy: typeof data.createdBy === 'string' ? data.createdBy : '',
+                  createdAtMs: toMillis(data.createdAt),
+                  updatedAtMs: toMillis(data.updatedAt),
+                };
+              })
+              .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+          } else {
+            failedErrors.push(
+              `License Key (${licRes.reason?.code || 'lỗi'}): ${licRes.reason?.message || 'Không có quyền đọc.'}`
+            );
+          }
+
+          if (trialRes.status === 'fulfilled') {
+            state.trials = trialRes.value.docs
+              .map((d) => {
+                const data = d.data() || {};
+                const startedAtMs = toMillis(data.startedAt) ?? Date.now();
+                return {
+                  machineId: typeof data.machineId === 'string' ? data.machineId : d.id,
+                  cpuLabel: typeof data.cpuLabel === 'string' ? data.cpuLabel : '',
+                  source: data.source === 'hardware_cpu' ? 'hardware_cpu' : 'browser_fallback',
+                  startedAtMs,
+                  expiresAtMs: toMillis(data.expiresAt) ?? startedAtMs + TRIAL_DURATION_MS,
+                  lastSeenAtMs: toMillis(data.lastSeenAt) ?? startedAtMs,
+                  blocked: Boolean(data.blocked),
+                  updatedAtMs: toMillis(data.updatedAt) ?? startedAtMs,
+                };
+              })
+              .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+          } else {
+            failedErrors.push(
+              `Máy dùng thử (${trialRes.reason?.code || 'lỗi'}): ${trialRes.reason?.message || 'Không có quyền đọc.'}`
+            );
+          }
+
+          if (admRes) {
+            if (admRes.status === 'fulfilled') {
+              state.admins = admRes.value.docs.map((d) => {
+                const data = d.data() || {};
+                return {
+                  uid: d.id,
+                  email: typeof data.email === 'string' ? data.email : '',
+                  role: data.role === 'superadmin' ? 'superadmin' : 'admin',
+                  addedBy: typeof data.addedBy === 'string' ? data.addedBy : '',
+                  createdAtMs: toMillis(data.createdAt),
+                };
+              });
+            } else {
+              failedErrors.push(
+                `Phân quyền Admin (${admRes.reason?.code || 'lỗi'}): ${admRes.reason?.message || 'Không có quyền đọc.'}`
+              );
+            }
           } else {
             state.admins = [];
+          }
+
+          if (failedErrors.length > 0) {
+            state.dataError = hasPermError
+              ? `Lỗi quyền Firestore (${failedErrors.join(' | ')}). Hãy kiểm tra email ${state.user?.email || ''} đã xác minh Google và Rules đã được triển khai mới nhất.`
+              : failedErrors.join(' | ');
           }
         } catch (err) {
           state.dataError =
@@ -1663,7 +1730,7 @@
             { className: 'sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0B0C]/90 backdrop-blur-md' },
             el(
               'div',
-              { className: 'max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3' },
+              { className: 'max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3' },
               el(
                 'div',
                 { className: 'flex items-center gap-2.5' },
@@ -1698,7 +1765,7 @@
                   {
                     type: 'button',
                     disabled: state.loadingData,
-                    onClick: loadAllData,
+                    onClick: () => loadAllData(false),
                     className: 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-[#131316] hover:bg-white/[0.06] text-xs text-[#F4F3EF] cursor-pointer disabled:opacity-50',
                   },
                   svgIcon(ICONS.refresh, 'w-3.5 h-3.5'),
@@ -1721,11 +1788,22 @@
           // Body
           el(
             'main',
-            { className: 'flex-1 max-w-6xl w-full mx-auto px-4 py-6 space-y-5' },
+            { className: 'flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5' },
             state.dataError &&
               el(
                 'div',
-                { className: 'rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-xs text-red-200', text: state.dataError }
+                { className: 'rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-xs text-red-200 flex flex-wrap items-center justify-between gap-3' },
+                el('span', { className: 'leading-relaxed flex-1 min-w-[200px]', text: state.dataError }),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    disabled: state.loadingData,
+                    onClick: () => loadAllData(false),
+                    className: 'px-3 py-1.5 rounded-lg border border-red-400/35 bg-red-500/15 hover:bg-red-500/25 text-[11px] font-medium text-red-100 cursor-pointer shrink-0 disabled:opacity-50',
+                  },
+                  'Thử lại'
+                )
               ),
             el(
               'nav',
