@@ -1,0 +1,1870 @@
+<!doctype html>
+<html lang="vi" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Admin Portal — Quản trị Key &amp; Máy dùng thử | Anti AI Photo</title>
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      html,
+      body {
+        background: #0b0b0c;
+        color: #f4f3ef;
+        font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      }
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #0b0b0c;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.14);
+        border-radius: 999px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: rgba(255, 255, 255, 0.25);
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen bg-[#0B0B0C] text-[#F4F3EF] antialiased selection:bg-[#E5A93B]/30 selection:text-[#F4F3EF]">
+    <div id="app" class="min-h-screen flex flex-col"></div>
+    <div id="toast-root" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none"></div>
+
+    <script type="module">
+      import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+      import {
+        GoogleAuthProvider,
+        getAuth,
+        onAuthStateChanged,
+        signInWithPopup,
+        signOut,
+      } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+      import {
+        Timestamp,
+        collection,
+        deleteDoc,
+        doc,
+        getDoc,
+        getDocs,
+        getFirestore,
+        limit,
+        orderBy,
+        query,
+        serverTimestamp,
+        setDoc,
+        updateDoc,
+      } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+      // ===============================================================
+      // Public Firebase Web Config (access is strictly enforced by
+      // Google Authentication + Firestore Security Rules on the server)
+      // ===============================================================
+      const FIREBASE_CONFIG = {
+        projectId: 'gen-lang-client-0253106927',
+        appId: '1:640422812802:web:ef3f2442e2fa8ab828a89b',
+        apiKey: 'AIzaSyDEGp_z0Yja_TDtl90imXUFrvJyKvkMUfo',
+        authDomain: 'gen-lang-client-0253106927.firebaseapp.com',
+        firestoreDatabaseId: 'ai-studio-remixlogochinh-16427f78-3d2a-4787-a41d-e51a50de8249',
+        storageBucket: 'gen-lang-client-0253106927.firebasestorage.app',
+        messagingSenderId: '640422812802',
+      };
+
+      const SUPER_ADMIN_EMAILS = ['chinhmanh29@gmail.com', 'baebechinh@gmail.com'];
+      const LICENSES_COL = 'licenses';
+      const TRIALS_COL = 'trials';
+      const ADMINS_COL = 'admins';
+      const TRIAL_DURATION_MS = 60 * 60 * 1000;
+      const KEY_REGEX = /^[A-Z0-9_-]{6,40}$/;
+      const MACHINE_REGEX = /^[A-Z0-9_-]{8,64}$/;
+      const UID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+      const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+      const app = initializeApp(FIREBASE_CONFIG);
+      const auth = getAuth(app);
+      const db = getFirestore(app, FIREBASE_CONFIG.firestoreDatabaseId);
+
+      // ===============================================================
+      // App State
+      // ===============================================================
+      const state = {
+        authReady: false,
+        user: null,
+        isAdmin: false,
+        isSuperAdmin: false,
+        authBusy: false,
+        authError: '',
+        tab: 'keys', // 'keys' | 'trials' | 'admins'
+        loadingData: false,
+        dataError: '',
+        licenses: [],
+        trials: [],
+        admins: [],
+        keySearch: '',
+        keyFilter: 'all', // 'all' | 'active' | 'expiring' | 'expired' | 'revoked'
+        trialSearch: '',
+        trialFilter: 'all', // 'all' | 'active' | 'expired' | 'blocked'
+        showCreateForm: false,
+        creating: false,
+        actionBusyId: '',
+        form: {
+          prefix: 'AAP',
+          customKey: '',
+          quantity: 1,
+          label: '',
+          preset: '30d', // '1h' | '7d' | '30d' | '90d' | '365d' | 'lifetime' | 'custom_h' | 'custom_d'
+          durationHours: 1,
+          durationDays: 30,
+          maxDevices: 1,
+          preboundMachineId: '',
+        },
+        adminForm: {
+          uid: '',
+          email: '',
+        },
+        confirmDelete: null, // { kind: 'key' | 'trial' | 'admin', id: string, label: string }
+        toast: null,
+      };
+
+      let toastTimer = null;
+      let tickTimer = null;
+
+      // ===============================================================
+      // Safe DOM Helpers (never inject untrusted strings as HTML)
+      // ===============================================================
+      function el(tag, props, ...children) {
+        const node = document.createElement(tag);
+        if (props) {
+          for (const [k, v] of Object.entries(props)) {
+            if (v === null || v === undefined || v === false) continue;
+            if (k === 'className') {
+              node.className = v;
+            } else if (k === 'text') {
+              node.textContent = String(v);
+            } else if (k.startsWith('on') && typeof v === 'function') {
+              node.addEventListener(k.slice(2).toLowerCase(), v);
+            } else if (k === 'checked' || k === 'disabled' || k === 'selected') {
+              node[k] = Boolean(v);
+            } else if (k === 'value') {
+              node.value = String(v);
+            } else {
+              node.setAttribute(k, String(v));
+            }
+          }
+        }
+        for (const child of children.flat()) {
+          if (child === null || child === undefined || child === false) continue;
+          node.appendChild(
+            child instanceof Node ? child : document.createTextNode(String(child))
+          );
+        }
+        return node;
+      }
+
+      function clearNode(node) {
+        while (node.firstChild) node.removeChild(node.firstChild);
+      }
+
+      function svgIcon(paths, className = 'w-4 h-4') {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '2');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('class', className);
+        for (const d of paths) {
+          const p = document.createElementNS(ns, 'path');
+          p.setAttribute('d', d);
+          svg.appendChild(p);
+        }
+        return svg;
+      }
+
+      const ICONS = {
+        shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', 'm9 12 2 2 4-4'],
+        key: ['M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4'],
+        cpu: ['M9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2m16-6h2m-2 6h2M6 6h12v12H6z', 'M9 9h6v6H9z'],
+        users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+        plus: ['M12 5v14M5 12h14'],
+        refresh: ['M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16', 'M16 16h5v5'],
+        copy: ['M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2', 'M16 4h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'],
+        lock: ['M5 11h14v10H5z', 'M7 11V7a5 5 0 0 1 10 0v4'],
+        unlock: ['M5 11h14v10H5z', 'M7 11V7a5 5 0 0 1 9.9-1'],
+        trash: ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
+        logout: ['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'M16 17l5-5-5-5', 'M21 12H9'],
+        clock: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
+        download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'],
+      };
+
+      // ===============================================================
+      // Utility Functions
+      // ===============================================================
+      function notify(message, kind = 'info') {
+        state.toast = { message, kind };
+        renderToast();
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          state.toast = null;
+          renderToast();
+        }, 3400);
+      }
+
+      async function copyText(text, label = 'mã') {
+        try {
+          await navigator.clipboard.writeText(String(text));
+          notify(`Đã sao chép ${label}: ${text}`, 'success');
+        } catch {
+          notify('Không sao chép tự động được, hãy bôi đen để copy thủ công.', 'warn');
+        }
+      }
+
+      function normalizeKey(raw) {
+        return String(raw || '')
+          .trim()
+          .toUpperCase()
+          .replace(/\s+/g, '');
+      }
+
+      function normalizeMachineId(raw) {
+        return String(raw || '')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '');
+      }
+
+      function randomCode(len = 4) {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const buf = new Uint8Array(len);
+        crypto.getRandomValues(buf);
+        let out = '';
+        for (let i = 0; i < len; i++) out += chars[buf[i] % chars.length];
+        return out;
+      }
+
+      function generateLicenseKey(prefix = 'AAP') {
+        const cleanPrefix =
+          String(prefix || 'AAP')
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '')
+            .slice(0, 8) || 'AAP';
+        return `${cleanPrefix}-${randomCode(4)}-${randomCode(4)}-${randomCode(4)}`;
+      }
+
+      function toMillis(ts) {
+        if (!ts) return null;
+        if (typeof ts.toMillis === 'function') return ts.toMillis();
+        if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+        if (typeof ts === 'number' && Number.isFinite(ts)) return ts;
+        return null;
+      }
+
+      function formatDateTime(ms) {
+        if (!ms) return '—';
+        try {
+          return new Date(ms).toLocaleString('vi-VN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+          });
+        } catch {
+          return '—';
+        }
+      }
+
+      function formatCountdown(ms) {
+        const safe = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(safe / 3600);
+        const m = Math.floor((safe % 3600) / 60);
+        const s = safe % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+      }
+
+      function formatRemainingKey(record) {
+        if (record.isLifetime) return 'Vĩnh viễn';
+        if (!record.expiresAtMs) return '—';
+        const diff = record.expiresAtMs - Date.now();
+        if (diff <= 0) return 'Đã hết hạn';
+        if (diff < 60 * 60 * 1000) return `${Math.max(1, Math.ceil(diff / 60000))} phút`;
+        if (diff < 48 * 60 * 60 * 1000) return `${Math.ceil(diff / 3600000)} giờ`;
+        return `${Math.ceil(diff / 86400000)} ngày`;
+      }
+
+      function getKeyHealth(record) {
+        if (record.status === 'revoked') return 'revoked';
+        if (record.isLifetime) return 'active';
+        if (!record.expiresAtMs) return 'expired';
+        const diff = record.expiresAtMs - Date.now();
+        if (diff <= 0) return 'expired';
+        if (diff <= 7 * 24 * 60 * 60 * 1000) return 'expiring';
+        return 'active';
+      }
+
+      function getTrialHealth(record) {
+        if (record.blocked) return 'blocked';
+        return record.expiresAtMs > Date.now() ? 'active' : 'expired';
+      }
+
+      function isSuperAdminEmail(email, verified) {
+        if (!email || !verified) return false;
+        return SUPER_ADMIN_EMAILS.includes(String(email).toLowerCase());
+      }
+
+      // ===============================================================
+      // Auth & Firestore Operations
+      // ===============================================================
+      async function checkRole(fbUser) {
+        if (!fbUser) return { isAdmin: false, isSuperAdmin: false };
+        if (isSuperAdminEmail(fbUser.email, fbUser.emailVerified)) {
+          return { isAdmin: true, isSuperAdmin: true };
+        }
+        try {
+          const snap = await getDoc(doc(db, ADMINS_COL, fbUser.uid));
+          if (snap.exists()) {
+            const data = snap.data() || {};
+            return {
+              isAdmin: true,
+              isSuperAdmin: data.role === 'superadmin',
+            };
+          }
+        } catch {
+          // ignore permission denied for non-admins
+        }
+        return { isAdmin: false, isSuperAdmin: false };
+      }
+
+      async function loadAllData() {
+        if (!state.isAdmin) return;
+        state.loadingData = true;
+        state.dataError = '';
+        render();
+        try {
+          const [licSnap, trialSnap] = await Promise.all([
+            getDocs(query(collection(db, LICENSES_COL), orderBy('createdAt', 'desc'), limit(200))),
+            getDocs(query(collection(db, TRIALS_COL), orderBy('updatedAt', 'desc'), limit(200))),
+          ]);
+
+          state.licenses = licSnap.docs.map((d) => {
+            const data = d.data() || {};
+            return {
+              key: typeof data.key === 'string' ? data.key : d.id,
+              label: typeof data.label === 'string' ? data.label : '',
+              status: data.status === 'revoked' ? 'revoked' : 'active',
+              isLifetime: Boolean(data.isLifetime),
+              expiresAtMs: toMillis(data.expiresAt),
+              durationDays: typeof data.durationDays === 'number' ? data.durationDays : 0,
+              maxDevices: typeof data.maxDevices === 'number' ? data.maxDevices : 1,
+              boundDevices: Array.isArray(data.boundDevices) ? data.boundDevices : [],
+              activatedAtMs: toMillis(data.activatedAt),
+              lastUsedAtMs: toMillis(data.lastUsedAt),
+              createdBy: typeof data.createdBy === 'string' ? data.createdBy : '',
+              createdAtMs: toMillis(data.createdAt),
+              updatedAtMs: toMillis(data.updatedAt),
+            };
+          });
+
+          state.trials = trialSnap.docs.map((d) => {
+            const data = d.data() || {};
+            const startedAtMs = toMillis(data.startedAt) ?? Date.now();
+            return {
+              machineId: typeof data.machineId === 'string' ? data.machineId : d.id,
+              cpuLabel: typeof data.cpuLabel === 'string' ? data.cpuLabel : '',
+              source: data.source === 'hardware_cpu' ? 'hardware_cpu' : 'browser_fallback',
+              startedAtMs,
+              expiresAtMs: toMillis(data.expiresAt) ?? startedAtMs + TRIAL_DURATION_MS,
+              lastSeenAtMs: toMillis(data.lastSeenAt) ?? startedAtMs,
+              blocked: Boolean(data.blocked),
+              updatedAtMs: toMillis(data.updatedAt) ?? startedAtMs,
+            };
+          });
+
+          if (state.isSuperAdmin) {
+            const admSnap = await getDocs(query(collection(db, ADMINS_COL), limit(50)));
+            state.admins = admSnap.docs.map((d) => {
+              const data = d.data() || {};
+              return {
+                uid: d.id,
+                email: typeof data.email === 'string' ? data.email : '',
+                role: data.role === 'superadmin' ? 'superadmin' : 'admin',
+                addedBy: typeof data.addedBy === 'string' ? data.addedBy : '',
+                createdAtMs: toMillis(data.createdAt),
+              };
+            });
+          } else {
+            state.admins = [];
+          }
+        } catch (err) {
+          state.dataError =
+            err && err.message
+              ? err.message
+              : 'Không tải được dữ liệu từ Firestore. Vui lòng kiểm tra quyền Admin và kết nối mạng.';
+        } finally {
+          state.loadingData = false;
+          render();
+        }
+      }
+
+      async function handleSignIn() {
+        state.authBusy = true;
+        state.authError = '';
+        render();
+        try {
+          const provider = new GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: 'select_account' });
+          const res = await signInWithPopup(auth, provider);
+          state.user = res.user;
+          const role = await checkRole(res.user);
+          state.isAdmin = role.isAdmin;
+          state.isSuperAdmin = role.isSuperAdmin;
+          if (role.isAdmin) {
+            notify(`Đã đăng nhập quyền Admin (${res.user.email}).`, 'success');
+            await loadAllData();
+          } else {
+            state.authError = `Tài khoản ${res.user.email} chưa được cấp quyền Admin.`;
+          }
+        } catch (err) {
+          const code = err && err.code ? String(err.code) : '';
+          if (code === 'auth/unauthorized-domain') {
+            const host = window.location.hostname || window.location.origin;
+            state.authError = `Tên miền "${host}" chưa được thêm vào Authorized domains của Firebase Authentication. Hãy vào Firebase Console → Authentication → Settings → Authorized domains và thêm "${host}".`;
+          } else if (code === 'auth/popup-closed-by-user') {
+            state.authError = 'Bạn đã đóng cửa sổ đăng nhập Google.';
+          } else {
+            state.authError = err && err.message ? err.message : 'Đăng nhập thất bại.';
+          }
+        } finally {
+          state.authBusy = false;
+          render();
+        }
+      }
+
+      async function handleSignOut() {
+        await signOut(auth);
+        state.user = null;
+        state.isAdmin = false;
+        state.isSuperAdmin = false;
+        state.licenses = [];
+        state.trials = [];
+        state.admins = [];
+        state.authError = '';
+        notify('Đã đăng xuất Admin.', 'info');
+        render();
+      }
+
+      async function handleCreateKeys(e) {
+        e.preventDefault();
+        if (!state.user || state.creating) return;
+        const f = state.form;
+        const label = String(f.label || '').trim().slice(0, 120);
+        const maxDevices = Math.min(20, Math.max(1, Math.round(Number(f.maxDevices) || 1)));
+        const customKey = normalizeKey(f.customKey);
+        const prebound = normalizeMachineId(f.preboundMachineId);
+
+        if (prebound && !MACHINE_REGEX.test(prebound)) {
+          notify('Mã CPU/máy gắn sẵn không hợp lệ (8–64 ký tự A-Z, 0-9, -, _).', 'warn');
+          return;
+        }
+        if (customKey && !KEY_REGEX.test(customKey)) {
+          notify('Mã key tuỳ chỉnh không hợp lệ (6–40 ký tự A-Z, 0-9, -, _).', 'warn');
+          return;
+        }
+
+        let isLifetime = false;
+        let durationMs = 0;
+        let durationDays = 30;
+        if (f.preset === 'lifetime') {
+          isLifetime = true;
+          durationDays = 0;
+        } else if (f.preset === '1h') {
+          durationMs = 3600 * 1000;
+          durationDays = 0;
+        } else if (f.preset === 'custom_h') {
+          const hrs = Math.min(87600, Math.max(1, Math.round(Number(f.durationHours) || 1)));
+          durationMs = hrs * 3600 * 1000;
+          durationDays = Math.min(36500, Math.floor(hrs / 24));
+        } else if (f.preset === '7d') {
+          durationDays = 7;
+          durationMs = 7 * 86400 * 1000;
+        } else if (f.preset === '30d') {
+          durationDays = 30;
+          durationMs = 30 * 86400 * 1000;
+        } else if (f.preset === '90d') {
+          durationDays = 90;
+          durationMs = 90 * 86400 * 1000;
+        } else if (f.preset === '365d') {
+          durationDays = 365;
+          durationMs = 365 * 86400 * 1000;
+        } else {
+          durationDays = Math.min(36500, Math.max(1, Math.round(Number(f.durationDays) || 30)));
+          durationMs = durationDays * 86400 * 1000;
+        }
+
+        const qty = customKey ? 1 : Math.min(20, Math.max(1, Math.round(Number(f.quantity) || 1)));
+        const boundDevices = prebound ? [prebound] : [];
+
+        state.creating = true;
+        render();
+        try {
+          const created = [];
+          for (let i = 0; i < qty; i++) {
+            let keyCode = customKey || '';
+            if (keyCode) {
+              const exist = await getDoc(doc(db, LICENSES_COL, keyCode));
+              if (exist.exists()) throw new Error(`Key "${keyCode}" đã tồn tại.`);
+            } else {
+              for (let attempt = 0; attempt < 10; attempt++) {
+                const candidate = generateLicenseKey(f.prefix);
+                const exist = await getDoc(doc(db, LICENSES_COL, candidate));
+                if (!exist.exists() && !created.includes(candidate)) {
+                  keyCode = candidate;
+                  break;
+                }
+              }
+              if (!keyCode) throw new Error('Không sinh được mã key duy nhất.');
+            }
+            const expiresAtMs = isLifetime ? null : Date.now() + durationMs;
+            await setDoc(doc(db, LICENSES_COL, keyCode), {
+              key: keyCode,
+              label,
+              status: 'active',
+              isLifetime,
+              expiresAt: expiresAtMs ? Timestamp.fromMillis(expiresAtMs) : null,
+              durationDays,
+              maxDevices,
+              boundDevices,
+              activatedAt: null,
+              lastUsedAt: null,
+              createdBy: state.user.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            created.push(keyCode);
+          }
+          notify(
+            created.length === 1
+              ? `Đã tạo key ${created[0]}!`
+              : `Đã tạo thành công ${created.length} key!`,
+            'success'
+          );
+          if (created.length === 1) {
+            void copyText(created[0], 'License Key mới');
+          }
+          state.form.customKey = '';
+          state.form.label = '';
+          state.form.preboundMachineId = '';
+          state.showCreateForm = false;
+          await loadAllData();
+        } catch (err) {
+          notify(err && err.message ? err.message : 'Lỗi tạo License Key.', 'warn');
+        } finally {
+          state.creating = false;
+          render();
+        }
+      }
+
+      async function mutateKey(keyId, patch, successMsg) {
+        state.actionBusyId = keyId;
+        render();
+        try {
+          await updateDoc(doc(db, LICENSES_COL, keyId), {
+            ...patch,
+            updatedAt: serverTimestamp(),
+          });
+          notify(successMsg, 'success');
+          await loadAllData();
+        } catch (err) {
+          notify(err && err.message ? err.message : 'Không cập nhật được key.', 'warn');
+        } finally {
+          state.actionBusyId = '';
+          render();
+        }
+      }
+
+      async function mutateTrial(machineId, patch, successMsg) {
+        state.actionBusyId = machineId;
+        render();
+        try {
+          await updateDoc(doc(db, TRIALS_COL, machineId), {
+            ...patch,
+            updatedAt: serverTimestamp(),
+          });
+          notify(successMsg, 'success');
+          await loadAllData();
+        } catch (err) {
+          notify(err && err.message ? err.message : 'Không cập nhật được máy dùng thử.', 'warn');
+        } finally {
+          state.actionBusyId = '';
+          render();
+        }
+      }
+
+      async function handleAddAdmin(e) {
+        e.preventDefault();
+        if (!state.isSuperAdmin || !state.user) return;
+        const uid = String(state.adminForm.uid || '').trim();
+        const email = String(state.adminForm.email || '').trim().toLowerCase();
+        if (!UID_REGEX.test(uid)) {
+          notify('Firebase UID không hợp lệ.', 'warn');
+          return;
+        }
+        if (!EMAIL_REGEX.test(email)) {
+          notify('Email không hợp lệ.', 'warn');
+          return;
+        }
+        state.actionBusyId = 'add-admin';
+        render();
+        try {
+          await setDoc(doc(db, ADMINS_COL, uid), {
+            email,
+            role: 'admin',
+            addedBy: state.user.uid,
+            createdAt: serverTimestamp(),
+          });
+          state.adminForm.uid = '';
+          state.adminForm.email = '';
+          notify(`Đã cấp quyền Admin phụ cho ${email}.`, 'success');
+          await loadAllData();
+        } catch (err) {
+          notify(err && err.message ? err.message : 'Không thêm được Admin phụ.', 'warn');
+        } finally {
+          state.actionBusyId = '';
+          render();
+        }
+      }
+
+      async function executeDelete() {
+        const target = state.confirmDelete;
+        if (!target) return;
+        state.actionBusyId = target.id;
+        state.confirmDelete = null;
+        render();
+        try {
+          const colName =
+            target.kind === 'key'
+              ? LICENSES_COL
+              : target.kind === 'trial'
+                ? TRIALS_COL
+                : ADMINS_COL;
+          await deleteDoc(doc(db, colName, target.id));
+          notify(`Đã xoá ${target.label}.`, 'success');
+          await loadAllData();
+        } catch (err) {
+          notify(err && err.message ? err.message : 'Không xoá được dữ liệu.', 'warn');
+        } finally {
+          state.actionBusyId = '';
+          render();
+        }
+      }
+
+      // ===============================================================
+      // Rendering
+      // ===============================================================
+      function renderToast() {
+        const root = document.getElementById('toast-root');
+        if (!root) return;
+        clearNode(root);
+        if (!state.toast) return;
+        const cls =
+          state.toast.kind === 'warn'
+            ? 'bg-[#211612] border-[#E5A93B]/60 text-[#F5E6C4]'
+            : state.toast.kind === 'success'
+              ? 'bg-[#141A15] border-[#4ADE80]/40 text-[#E4F7EA]'
+              : 'bg-[#1C1C20] border-white/15 text-[#F4F3EF]';
+        root.appendChild(
+          el(
+            'div',
+            {
+              role: 'status',
+              className: `px-4 py-2.5 rounded-xl text-xs font-medium shadow-2xl border max-w-[90vw] text-center ${cls}`,
+            },
+            state.toast.message
+          )
+        );
+      }
+
+      function renderSignInView() {
+        return el(
+          'div',
+          { className: 'flex-1 flex items-center justify-center p-5' },
+          el(
+            'div',
+            {
+              className:
+                'w-full max-w-md rounded-2xl border border-white/10 bg-[#131316] p-7 shadow-2xl text-center space-y-5',
+            },
+            el(
+              'div',
+              {
+                className:
+                  'mx-auto w-14 h-14 rounded-2xl bg-[#E5A93B]/15 border border-[#E5A93B]/35 text-[#F6D58E] flex items-center justify-center',
+              },
+              svgIcon(ICONS.shield, 'w-7 h-7')
+            ),
+            el(
+              'div',
+              { className: 'space-y-2' },
+              el('h1', {
+                className: 'text-xl font-semibold tracking-tight text-[#F4F3EF]',
+                text: 'Admin Portal — Anti AI Photo',
+              }),
+              el(
+                'p',
+                { className: 'text-xs leading-relaxed text-[#A1A1AA]' },
+                'Trang quản trị độc lập (lưu trên GitHub riêng). Đăng nhập bằng tài khoản Google quản trị (',
+                el('span', { className: 'text-[#F4F3EF]', text: SUPER_ADMIN_EMAILS.join(', ') }),
+                ') để cấp key, xem mã CPU và kiểm soát máy dùng thử 1 giờ.'
+              )
+            ),
+            state.authError &&
+              el(
+                'div',
+                {
+                  className:
+                    'rounded-xl border border-red-500/35 bg-red-500/10 p-3 text-left text-xs text-red-200 leading-relaxed space-y-2',
+                },
+                el('div', { text: state.authError }),
+                state.user &&
+                  !state.isAdmin &&
+                  el(
+                    'div',
+                    { className: 'pt-1 flex items-center justify-between gap-2 text-[11px] font-mono text-red-100/90' },
+                    el('span', { className: 'truncate', text: `UID: ${state.user.uid}` }),
+                    el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'px-2 py-1 rounded bg-white/10 hover:bg-white/20 shrink-0 cursor-pointer',
+                        onClick: () => copyText(state.user.uid, 'UID'),
+                      },
+                      'Copy UID'
+                    )
+                  )
+              ),
+            el(
+              'button',
+              {
+                type: 'button',
+                disabled: state.authBusy,
+                onClick: handleSignIn,
+                className:
+                  'w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-sm py-3 px-4 transition-colors cursor-pointer disabled:opacity-60',
+              },
+              svgIcon(ICONS.shield, 'w-4 h-4'),
+              state.authBusy ? 'Đang xác thực...' : 'Đăng nhập Admin bằng Google'
+            ),
+            state.user &&
+              !state.isAdmin &&
+              el(
+                'button',
+                {
+                  type: 'button',
+                  onClick: handleSignOut,
+                  className: 'text-xs text-[#A1A1AA] hover:text-[#F4F3EF] underline cursor-pointer',
+                },
+                'Đăng xuất & thử tài khoản khác'
+              ),
+            el(
+              'div',
+              { className: 'pt-2 border-t border-white/[0.08] text-[11px] text-[#71717A]' },
+              `Project: ${FIREBASE_CONFIG.projectId}`
+            )
+          )
+        );
+      }
+
+      function renderStatCard(label, value, tone = 'default') {
+        const valColor =
+          tone === 'green'
+            ? 'text-[#86EFAC]'
+            : tone === 'amber'
+              ? 'text-[#F6D58E]'
+              : tone === 'red'
+                ? 'text-red-300'
+                : 'text-[#F4F3EF]';
+        return el(
+          'div',
+          { className: 'rounded-xl border border-white/[0.08] bg-[#131316] p-4' },
+          el('div', { className: 'text-[11px] text-[#A1A1AA]', text: label }),
+          el('div', { className: `mt-1 text-2xl font-semibold font-mono tabular-nums ${valColor}`, text: String(value) })
+        );
+      }
+
+      function renderKeysTab() {
+        const counts = { total: state.licenses.length, active: 0, expiring: 0, expired: 0, revoked: 0 };
+        for (const r of state.licenses) counts[getKeyHealth(r)]++;
+
+        const q = state.keySearch.trim().toLowerCase();
+        const filtered = state.licenses.filter((r) => {
+          if (state.keyFilter !== 'all' && getKeyHealth(r) !== state.keyFilter) return false;
+          if (!q) return true;
+          return (
+            r.key.toLowerCase().includes(q) ||
+            r.label.toLowerCase().includes(q) ||
+            r.boundDevices.some((d) => String(d).toLowerCase().includes(q))
+          );
+        });
+
+        const f = state.form;
+
+        return el(
+          'div',
+          { className: 'space-y-5' },
+          // Stats
+          el(
+            'div',
+            { className: 'grid grid-cols-2 md:grid-cols-4 gap-3' },
+            renderStatCard('Tổng số Key', counts.total),
+            renderStatCard('Đang hoạt động', counts.active + counts.expiring, 'green'),
+            renderStatCard('Hết hạn', counts.expired, 'amber'),
+            renderStatCard('Đã khoá', counts.revoked, 'red')
+          ),
+
+          // Toolbar
+          el(
+            'div',
+            { className: 'flex flex-col md:flex-row gap-3 md:items-center md:justify-between' },
+            el(
+              'div',
+              { className: 'flex flex-1 flex-col sm:flex-row gap-2' },
+              el('input', {
+                type: 'text',
+                'data-focus-key': 'key-search',
+                value: state.keySearch,
+                placeholder: 'Tìm theo mã key, tên khách hoặc mã CPU...',
+                onInput: (e) => {
+                  state.keySearch = e.target.value;
+                  render();
+                },
+                className:
+                  'flex-1 rounded-xl border border-white/10 bg-[#131316] px-3.5 py-2 text-xs text-[#F4F3EF] placeholder:text-[#71717A] focus:outline-none focus:border-[#E5A93B]/60',
+              }),
+              el(
+                'select',
+                {
+                  value: state.keyFilter,
+                  onChange: (e) => {
+                    state.keyFilter = e.target.value;
+                    render();
+                  },
+                  className:
+                    'rounded-xl border border-white/10 bg-[#131316] px-3 py-2 text-xs text-[#F4F3EF] focus:outline-none focus:border-[#E5A93B]/60',
+                },
+                el('option', { value: 'all', text: 'Tất cả trạng thái' }),
+                el('option', { value: 'active', text: 'Hoạt động' }),
+                el('option', { value: 'expiring', text: 'Sắp hết hạn (≤7 ngày)' }),
+                el('option', { value: 'expired', text: 'Đã hết hạn' }),
+                el('option', { value: 'revoked', text: 'Đã khoá' })
+              )
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                onClick: () => {
+                  state.showCreateForm = !state.showCreateForm;
+                  render();
+                },
+                className:
+                  'inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-xs px-4 py-2.5 cursor-pointer shrink-0',
+              },
+              svgIcon(ICONS.plus, 'w-3.5 h-3.5'),
+              state.showCreateForm ? 'Đóng khung tạo key' : 'Tạo License Key mới'
+            )
+          ),
+
+          // Create Key Form
+          state.showCreateForm &&
+            el(
+              'form',
+              {
+                onSubmit: handleCreateKeys,
+                className: 'rounded-2xl border border-[#E5A93B]/30 bg-[#151412] p-5 space-y-4',
+              },
+              el('h2', { className: 'text-sm font-semibold text-[#F6D58E]', text: 'Tạo License Key mới' }),
+              el(
+                'div',
+                { className: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3' },
+                el(
+                  'label',
+                  { className: 'block space-y-1 text-xs' },
+                  el('span', { className: 'text-[#A1A1AA]', text: 'Tiền tố (Prefix)' }),
+                  el('input', {
+                    type: 'text',
+                    value: f.prefix,
+                    onInput: (e) => {
+                      f.prefix = e.target.value;
+                    },
+                    placeholder: 'AAP',
+                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
+                  })
+                ),
+                el(
+                  'label',
+                  { className: 'block space-y-1 text-xs' },
+                  el('span', { className: 'text-[#A1A1AA]', text: 'Key tuỳ chỉnh (tuỳ chọn)' }),
+                  el('input', {
+                    type: 'text',
+                    value: f.customKey,
+                    onInput: (e) => {
+                      f.customKey = e.target.value;
+                    },
+                    placeholder: 'VD: VIP-CHINH-2026',
+                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
+                  })
+                ),
+                el(
+                  'label',
+                  { className: 'block space-y-1 text-xs' },
+                  el('span', { className: 'text-[#A1A1AA]', text: 'Số lượng (1–20)' }),
+                  el('input', {
+                    type: 'number',
+                    min: 1,
+                    max: 20,
+                    value: f.quantity,
+                    onInput: (e) => {
+                      f.quantity = e.target.value;
+                    },
+                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
+                  })
+                ),
+                el(
+                  'label',
+                  { className: 'block space-y-1 text-xs' },
+                  el('span', { className: 'text-[#A1A1AA]', text: 'Số máy tối đa' }),
+                  el('input', {
+                    type: 'number',
+                    min: 1,
+                    max: 20,
+                    value: f.maxDevices,
+                    onInput: (e) => {
+                      f.maxDevices = e.target.value;
+                    },
+                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
+                  })
+                )
+              ),
+              el(
+                'div',
+                { className: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3' },
+                el(
+                  'label',
+                  { className: 'block space-y-1 text-xs' },
+                  el('span', { className: 'text-[#A1A1AA]', text: 'Thời hạn' }),
+                  el(
+                    'select',
+                    {
+                      value: f.preset,
+                      onChange: (e) => {
+                        f.preset = e.target.value;
+                        render();
+                      },
+                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
+                    },
+                    el('option', { value: '1h', text: '1 giờ' }),
+                    el('option', { value: '7d', text: '7 ngày' }),
+                    el('option', { value: '30d', text: '30 ngày' }),
+                    el('option', { value: '90d', text: '90 ngày' }),
+                    el('option', { value: '365d', text: '365 ngày (1 năm)' }),
+                    el('option', { value: 'lifetime', text: 'Vĩnh viễn' }),
+                    el('option', { value: 'custom_h', text: 'Tuỳ chỉnh theo giờ' }),
+                    el('option', { value: 'custom_d', text: 'Tuỳ chỉnh theo ngày' })
+                  )
+                ),
+                f.preset === 'custom_h' &&
+                  el(
+                    'label',
+                    { className: 'block space-y-1 text-xs' },
+                    el('span', { className: 'text-[#A1A1AA]', text: 'Số giờ' }),
+                    el('input', {
+                      type: 'number',
+                      min: 1,
+                      value: f.durationHours,
+                      onInput: (e) => {
+                        f.durationHours = e.target.value;
+                      },
+                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
+                    })
+                  ),
+                f.preset === 'custom_d' &&
+                  el(
+                    'label',
+                    { className: 'block space-y-1 text-xs' },
+                    el('span', { className: 'text-[#A1A1AA]', text: 'Số ngày' }),
+                    el('input', {
+                      type: 'number',
+                      min: 1,
+                      value: f.durationDays,
+                      onInput: (e) => {
+                        f.durationDays = e.target.value;
+                      },
+                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
+                    })
+                  ),
+                el(
+                  'label',
+                  { className: 'block space-y-1 text-xs' },
+                  el('span', { className: 'text-[#A1A1AA]', text: 'Ghi chú / Tên khách hàng' }),
+                  el('input', {
+                    type: 'text',
+                    value: f.label,
+                    onInput: (e) => {
+                      f.label = e.target.value;
+                    },
+                    placeholder: 'VD: Studio ABC — SĐT 09xx',
+                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
+                  })
+                ),
+                el(
+                  'label',
+                  { className: 'block space-y-1 text-xs' },
+                  el('span', { className: 'text-[#A1A1AA]', text: 'Gắn sẵn mã CPU máy (tuỳ chọn)' }),
+                  el('input', {
+                    type: 'text',
+                    value: f.preboundMachineId,
+                    onInput: (e) => {
+                      f.preboundMachineId = e.target.value;
+                    },
+                    placeholder: 'CPU-XXXX-XXXX-XXXX-XXXX',
+                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
+                  })
+                )
+              ),
+              el(
+                'div',
+                { className: 'flex justify-end gap-2' },
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: () => {
+                      state.showCreateForm = false;
+                      render();
+                    },
+                    className: 'px-3.5 py-2 rounded-xl border border-white/10 text-xs text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
+                  },
+                  'Huỷ'
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'submit',
+                    disabled: state.creating,
+                    className:
+                      'px-4 py-2 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-xs cursor-pointer disabled:opacity-60',
+                  },
+                  state.creating ? 'Đang tạo...' : 'Xác nhận tạo Key'
+                )
+              )
+            ),
+
+          // Key List
+          filtered.length === 0
+            ? el(
+                'div',
+                { className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-10 text-center text-xs text-[#A1A1AA]' },
+                state.loadingData ? 'Đang tải danh sách key...' : 'Không có License Key nào khớp bộ lọc.'
+              )
+            : el(
+                'div',
+                { className: 'space-y-3' },
+                filtered.map((r) => {
+                  const health = getKeyHealth(r);
+                  const badgeCls =
+                    health === 'revoked'
+                      ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                      : health === 'expired'
+                        ? 'bg-zinc-500/20 text-zinc-300 border-white/15'
+                        : health === 'expiring'
+                          ? 'bg-amber-500/15 text-amber-200 border-amber-500/30'
+                          : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+                  const badgeText =
+                    health === 'revoked'
+                      ? 'Đã khoá'
+                      : health === 'expired'
+                        ? 'Hết hạn'
+                        : health === 'expiring'
+                          ? 'Sắp hết hạn'
+                          : 'Hoạt động';
+                  const busy = state.actionBusyId === r.key;
+
+                  return el(
+                    'div',
+                    {
+                      className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-4 flex flex-col lg:flex-row lg:items-center gap-4',
+                    },
+                    el(
+                      'div',
+                      { className: 'flex-1 min-w-0 space-y-2' },
+                      el(
+                        'div',
+                        { className: 'flex flex-wrap items-center gap-2' },
+                        el('code', { className: 'text-sm font-mono font-semibold text-[#F4F3EF]', text: r.key }),
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            title: 'Sao chép key',
+                            onClick: () => copyText(r.key, 'Key'),
+                            className: 'p-1 rounded hover:bg-white/10 text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
+                          },
+                          svgIcon(ICONS.copy, 'w-3.5 h-3.5')
+                        ),
+                        el('span', { className: `px-2 py-0.5 rounded-full text-[10px] font-medium border ${badgeCls}`, text: badgeText }),
+                        el('span', {
+                          className: 'px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/[0.05] text-[#D4D4D8] border border-white/10',
+                          text: formatRemainingKey(r),
+                        })
+                      ),
+                      el(
+                        'div',
+                        { className: 'flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#A1A1AA]' },
+                        el('span', { text: r.label ? `Khách: ${r.label}` : 'Chưa có ghi chú' }),
+                        el('span', { text: `Hết hạn: ${r.isLifetime ? 'Không giới hạn' : formatDateTime(r.expiresAtMs)}` }),
+                        el('span', { text: `Thiết bị: ${r.boundDevices.length}/${r.maxDevices}` }),
+                        r.lastUsedAtMs && el('span', { text: `Dùng gần nhất: ${formatDateTime(r.lastUsedAtMs)}` })
+                      ),
+                      r.boundDevices.length > 0 &&
+                        el(
+                          'div',
+                          { className: 'flex flex-wrap gap-1.5 pt-0.5' },
+                          r.boundDevices.map((devId) =>
+                            el(
+                              'button',
+                              {
+                                type: 'button',
+                                onClick: () => copyText(devId, 'Mã CPU'),
+                                className:
+                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0B0C] border border-white/10 text-[10px] font-mono text-[#F6D58E] hover:border-[#E5A93B]/40 cursor-pointer',
+                              },
+                              svgIcon(ICONS.cpu, 'w-3 h-3'),
+                              String(devId)
+                            )
+                          )
+                        )
+                    ),
+                    el(
+                      'div',
+                      { className: 'flex flex-wrap gap-1.5 shrink-0' },
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          onClick: () => {
+                            const base =
+                              !r.isLifetime && r.expiresAtMs && r.expiresAtMs > Date.now()
+                                ? r.expiresAtMs
+                                : Date.now();
+                            const nextMs = base + 30 * 86400 * 1000;
+                            const nextDays = Math.min(36500, (r.isLifetime ? 0 : r.durationDays) + 30);
+                            void mutateKey(
+                              r.key,
+                              { isLifetime: false, expiresAt: Timestamp.fromMillis(nextMs), durationDays: nextDays },
+                              `Đã gia hạn +30 ngày cho ${r.key}.`
+                            );
+                          },
+                          className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F4F3EF] cursor-pointer disabled:opacity-50',
+                        },
+                        '+30n'
+                      ),
+                      !r.isLifetime &&
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            disabled: busy,
+                            onClick: () =>
+                              mutateKey(
+                                r.key,
+                                { isLifetime: true, expiresAt: null, durationDays: 0 },
+                                `Đã nâng ${r.key} lên Vĩnh viễn.`
+                              ),
+                            className: 'px-2.5 py-1.5 rounded-lg border border-[#E5A93B]/30 bg-[#E5A93B]/10 hover:bg-[#E5A93B]/20 text-[11px] text-[#F6D58E] cursor-pointer disabled:opacity-50',
+                          },
+                          'Vĩnh viễn'
+                        ),
+                      r.boundDevices.length > 0 &&
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            disabled: busy,
+                            onClick: () =>
+                              mutateKey(r.key, { boundDevices: [] }, `Đã đặt lại thiết bị cho ${r.key}.`),
+                            className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#D4D4D8] cursor-pointer disabled:opacity-50',
+                          },
+                          'Reset máy'
+                        ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          onClick: () =>
+                            mutateKey(
+                              r.key,
+                              { status: r.status === 'active' ? 'revoked' : 'active' },
+                              r.status === 'active' ? `Đã khoá ${r.key}.` : `Đã mở khoá ${r.key}.`
+                            ),
+                          className:
+                            r.status === 'active'
+                              ? 'px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-[11px] text-amber-200 cursor-pointer disabled:opacity-50'
+                              : 'px-2.5 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] text-emerald-300 cursor-pointer disabled:opacity-50',
+                        },
+                        r.status === 'active' ? 'Khoá' : 'Mở'
+                      ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          onClick: () => {
+                            state.confirmDelete = { kind: 'key', id: r.key, label: `Key ${r.key}` };
+                            render();
+                          },
+                          className: 'p-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-red-300 cursor-pointer disabled:opacity-50',
+                          title: 'Xoá key',
+                        },
+                        svgIcon(ICONS.trash, 'w-3.5 h-3.5')
+                      )
+                    )
+                  );
+                })
+              )
+        );
+      }
+
+      function renderTrialsTab() {
+        const counts = { total: state.trials.length, active: 0, expired: 0, blocked: 0 };
+        for (const t of state.trials) counts[getTrialHealth(t)]++;
+
+        const q = state.trialSearch.trim().toLowerCase();
+        const filtered = state.trials.filter((t) => {
+          if (state.trialFilter !== 'all' && getTrialHealth(t) !== state.trialFilter) return false;
+          if (!q) return true;
+          return (
+            t.machineId.toLowerCase().includes(q) || t.cpuLabel.toLowerCase().includes(q)
+          );
+        });
+
+        return el(
+          'div',
+          { className: 'space-y-5' },
+          el(
+            'div',
+            { className: 'grid grid-cols-2 md:grid-cols-4 gap-3' },
+            renderStatCard('Tổng máy ghi nhận', counts.total),
+            renderStatCard('Đang dùng thử 1h', counts.active, 'green'),
+            renderStatCard('Đã hết 1 giờ', counts.expired, 'amber'),
+            renderStatCard('Bị khoá thủ công', counts.blocked, 'red')
+          ),
+          el(
+            'div',
+            { className: 'flex flex-col sm:flex-row gap-2' },
+            el('input', {
+              type: 'text',
+              'data-focus-key': 'trial-search',
+              value: state.trialSearch,
+              placeholder: 'Tìm theo mã CPU (CPU-... / WEB-...) hoặc cấu hình máy...',
+              onInput: (e) => {
+                state.trialSearch = e.target.value;
+                render();
+              },
+              className:
+                'flex-1 rounded-xl border border-white/10 bg-[#131316] px-3.5 py-2 text-xs text-[#F4F3EF] placeholder:text-[#71717A] focus:outline-none focus:border-[#E5A93B]/60',
+            }),
+            el(
+              'select',
+              {
+                value: state.trialFilter,
+                onChange: (e) => {
+                  state.trialFilter = e.target.value;
+                  render();
+                },
+                className: 'rounded-xl border border-white/10 bg-[#131316] px-3 py-2 text-xs text-[#F4F3EF]',
+              },
+              el('option', { value: 'all', text: 'Tất cả máy' }),
+              el('option', { value: 'active', text: 'Đang dùng thử' }),
+              el('option', { value: 'expired', text: 'Hết hạn' }),
+              el('option', { value: 'blocked', text: 'Đã khoá' })
+            )
+          ),
+          filtered.length === 0
+            ? el(
+                'div',
+                { className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-10 text-center text-xs text-[#A1A1AA]' },
+                state.loadingData ? 'Đang tải danh sách máy...' : 'Chưa có máy dùng thử nào khớp bộ lọc.'
+              )
+            : el(
+                'div',
+                { className: 'space-y-3' },
+                filtered.map((t) => {
+                  const health = getTrialHealth(t);
+                  const remainMs = Math.max(0, t.expiresAtMs - Date.now());
+                  const badgeCls =
+                    health === 'blocked'
+                      ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                      : health === 'expired'
+                        ? 'bg-zinc-500/20 text-zinc-300 border-white/15'
+                        : 'bg-[#E5A93B]/15 text-[#F6D58E] border-[#E5A93B]/35';
+                  const badgeText =
+                    health === 'blocked'
+                      ? 'Đã khoá'
+                      : health === 'expired'
+                        ? 'Hết hạn 1h'
+                        : `Còn ${formatCountdown(remainMs)}`;
+                  const busy = state.actionBusyId === t.machineId;
+
+                  return el(
+                    'div',
+                    {
+                      className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-4 flex flex-col lg:flex-row lg:items-center gap-4',
+                    },
+                    el(
+                      'div',
+                      { className: 'flex-1 min-w-0 space-y-2' },
+                      el(
+                        'div',
+                        { className: 'flex flex-wrap items-center gap-2' },
+                        el('code', { className: 'text-sm font-mono font-semibold text-[#F4F3EF]', text: t.machineId }),
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            onClick: () => copyText(t.machineId, 'Mã CPU'),
+                            className: 'p-1 rounded hover:bg-white/10 text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
+                            title: 'Copy mã CPU',
+                          },
+                          svgIcon(ICONS.copy, 'w-3.5 h-3.5')
+                        ),
+                        el('span', {
+                          className: `px-2 py-0.5 rounded-full text-[10px] font-mono font-medium border tabular-nums ${badgeCls}`,
+                          'data-trial-countdown': t.machineId,
+                          text: badgeText,
+                        }),
+                        el('span', {
+                          className: 'px-2 py-0.5 rounded-full text-[10px] border border-white/10 bg-white/[0.04] text-[#A1A1AA]',
+                          text: t.source === 'hardware_cpu' ? 'CPU Phần cứng (.exe)' : 'Trình duyệt Web',
+                        })
+                      ),
+                      el(
+                        'div',
+                        { className: 'flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#A1A1AA]' },
+                        el('span', { text: t.cpuLabel || 'Không rõ cấu hình' }),
+                        el('span', { text: `Bắt đầu: ${formatDateTime(t.startedAtMs)}` }),
+                        el('span', { text: `Hết hạn: ${formatDateTime(t.expiresAtMs)}` }),
+                        el('span', { text: `Hoạt động cuối: ${formatDateTime(t.lastSeenAtMs)}` })
+                      )
+                    ),
+                    el(
+                      'div',
+                      { className: 'flex flex-wrap gap-1.5 shrink-0' },
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          onClick: () => {
+                            const base = t.expiresAtMs > Date.now() ? t.expiresAtMs : Date.now();
+                            void mutateTrial(
+                              t.machineId,
+                              { expiresAt: Timestamp.fromMillis(base + 3600 * 1000), blocked: false },
+                              `Đã cộng +1 giờ cho ${t.machineId}.`
+                            );
+                          },
+                          className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F4F3EF] cursor-pointer disabled:opacity-50',
+                        },
+                        '+1 giờ'
+                      ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          onClick: () =>
+                            mutateTrial(
+                              t.machineId,
+                              { expiresAt: Timestamp.fromMillis(Date.now() + TRIAL_DURATION_MS), blocked: false },
+                              `Đã đặt lại đúng 1 giờ dùng thử cho ${t.machineId}.`
+                            ),
+                          className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#D4D4D8] cursor-pointer disabled:opacity-50',
+                        },
+                        'Reset 1h'
+                      ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          onClick: () => {
+                            state.form.preboundMachineId = t.machineId;
+                            state.form.label = `Máy ${t.cpuLabel || t.machineId}`.slice(0, 80);
+                            state.showCreateForm = true;
+                            state.tab = 'keys';
+                            render();
+                          },
+                          className: 'px-2.5 py-1.5 rounded-lg border border-[#E5A93B]/30 bg-[#E5A93B]/10 hover:bg-[#E5A93B]/20 text-[11px] text-[#F6D58E] cursor-pointer',
+                        },
+                        'Tạo Key gắn máy'
+                      ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          onClick: () =>
+                            mutateTrial(
+                              t.machineId,
+                              { blocked: !t.blocked },
+                              t.blocked ? `Đã mở khoá ${t.machineId}.` : `Đã khoá máy ${t.machineId}.`
+                            ),
+                          className: t.blocked
+                            ? 'px-2.5 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] text-emerald-300 cursor-pointer disabled:opacity-50'
+                            : 'px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-[11px] text-amber-200 cursor-pointer disabled:opacity-50',
+                        },
+                        t.blocked ? 'Mở' : 'Khoá'
+                      ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          onClick: () => {
+                            state.confirmDelete = { kind: 'trial', id: t.machineId, label: `bản ghi máy ${t.machineId}` };
+                            render();
+                          },
+                          className: 'p-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-red-300 cursor-pointer disabled:opacity-50',
+                          title: 'Xoá bản ghi',
+                        },
+                        svgIcon(ICONS.trash, 'w-3.5 h-3.5')
+                      )
+                    )
+                  );
+                })
+              )
+        );
+      }
+
+      function renderAdminsTab() {
+        return el(
+          'div',
+          { className: 'space-y-5 max-w-3xl' },
+          el(
+            'div',
+            { className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-5 space-y-3' },
+            el('h2', { className: 'text-sm font-semibold text-[#F4F3EF]', text: 'Super Admin cố định (trong Firestore Rules)' }),
+            el(
+              'div',
+              { className: 'space-y-2' },
+              SUPER_ADMIN_EMAILS.map((email) =>
+                el(
+                  'div',
+                  { className: 'flex items-center justify-between rounded-xl border border-[#E5A93B]/25 bg-[#E5A93B]/[0.06] px-3.5 py-2.5' },
+                  el('span', { className: 'text-xs font-mono text-[#F6D58E]', text: email }),
+                  el('span', { className: 'text-[10px] px-2 py-0.5 rounded-full bg-[#E5A93B]/20 text-[#F6D58E]', text: 'Super Admin' })
+                )
+              )
+            )
+          ),
+          state.isSuperAdmin
+            ? el(
+                'form',
+                {
+                  onSubmit: handleAddAdmin,
+                  className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-5 space-y-4',
+                },
+                el('h2', { className: 'text-sm font-semibold text-[#F4F3EF]', text: 'Thêm Admin phụ' }),
+                el(
+                  'div',
+                  { className: 'grid grid-cols-1 sm:grid-cols-2 gap-3' },
+                  el(
+                    'label',
+                    { className: 'block space-y-1 text-xs' },
+                    el('span', { className: 'text-[#A1A1AA]', text: 'Firebase UID của nhân sự' }),
+                    el('input', {
+                      type: 'text',
+                      value: state.adminForm.uid,
+                      onInput: (e) => {
+                        state.adminForm.uid = e.target.value;
+                      },
+                      placeholder: 'VD: Abc123xyz...',
+                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
+                    })
+                  ),
+                  el(
+                    'label',
+                    { className: 'block space-y-1 text-xs' },
+                    el('span', { className: 'text-[#A1A1AA]', text: 'Email Google của nhân sự' }),
+                    el('input', {
+                      type: 'email',
+                      value: state.adminForm.email,
+                      onInput: (e) => {
+                        state.adminForm.email = e.target.value;
+                      },
+                      placeholder: 'nhanvien@gmail.com',
+                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
+                    })
+                  )
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'submit',
+                    disabled: state.actionBusyId === 'add-admin',
+                    className: 'px-4 py-2 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-xs cursor-pointer disabled:opacity-60',
+                  },
+                  state.actionBusyId === 'add-admin' ? 'Đang thêm...' : 'Cấp quyền Admin phụ'
+                )
+              )
+            : null,
+          el(
+            'div',
+            { className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-5 space-y-3' },
+            el('h2', { className: 'text-sm font-semibold text-[#F4F3EF]', text: `Danh sách Admin phụ (${state.admins.length})` }),
+            state.admins.length === 0
+              ? el('div', { className: 'text-xs text-[#71717A]', text: 'Chưa có Admin phụ nào.' })
+              : el(
+                  'div',
+                  { className: 'space-y-2' },
+                  state.admins.map((a) =>
+                    el(
+                      'div',
+                      { className: 'flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0B0B0C] px-3.5 py-2.5' },
+                      el(
+                        'div',
+                        { className: 'min-w-0' },
+                        el('div', { className: 'text-xs text-[#F4F3EF] truncate', text: a.email }),
+                        el('div', { className: 'text-[10px] font-mono text-[#71717A] truncate', text: `UID: ${a.uid}` })
+                      ),
+                      state.isSuperAdmin &&
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            onClick: () => {
+                              state.confirmDelete = { kind: 'admin', id: a.uid, label: `Admin ${a.email}` };
+                              render();
+                            },
+                            className: 'px-2.5 py-1 rounded-lg border border-red-500/30 bg-red-500/10 text-[11px] text-red-300 cursor-pointer shrink-0',
+                          },
+                          'Thu hồi'
+                        )
+                    )
+                  )
+                )
+          )
+        );
+      }
+
+      function renderConfirmModal() {
+        const target = state.confirmDelete;
+        if (!target) return null;
+        return el(
+          'div',
+          {
+            className: 'fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4',
+          },
+          el(
+            'div',
+            { className: 'w-full max-w-sm rounded-2xl border border-white/15 bg-[#131316] p-5 space-y-4 shadow-2xl' },
+            el('h3', { className: 'text-sm font-semibold text-[#F4F3EF]', text: 'Xác nhận xoá' }),
+            el('p', {
+              className: 'text-xs text-[#A1A1AA] leading-relaxed',
+              text: `Bạn có chắc chắn muốn xoá ${target.label}? Hành động này không thể hoàn tác.`,
+            }),
+            el(
+              'div',
+              { className: 'flex justify-end gap-2' },
+              el(
+                'button',
+                {
+                  type: 'button',
+                  onClick: () => {
+                    state.confirmDelete = null;
+                    render();
+                  },
+                  className: 'px-3.5 py-2 rounded-xl border border-white/10 text-xs text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
+                },
+                'Huỷ'
+              ),
+              el(
+                'button',
+                {
+                  type: 'button',
+                  onClick: executeDelete,
+                  className: 'px-4 py-2 rounded-xl bg-red-500 hover:bg-red-400 text-white font-semibold text-xs cursor-pointer',
+                },
+                'Xoá vĩnh viễn'
+              )
+            )
+          )
+        );
+      }
+
+      function renderDashboard() {
+        const tabBtn = (id, label, icon, count) => {
+          const active = state.tab === id;
+          return el(
+            'button',
+            {
+              type: 'button',
+              onClick: () => {
+                state.tab = id;
+                render();
+              },
+              className: `inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'bg-[#E5A93B]/15 border-[#E5A93B]/40 text-[#F6D58E]'
+                  : 'bg-transparent border-white/[0.08] text-[#A1A1AA] hover:text-[#F4F3EF] hover:bg-white/[0.04]'
+              }`,
+            },
+            svgIcon(icon, 'w-3.5 h-3.5'),
+            label,
+            typeof count === 'number' &&
+              el('span', { className: 'font-mono text-[10px] opacity-80', text: `(${count})` })
+          );
+        };
+
+        return el(
+          'div',
+          { className: 'flex-1 flex flex-col' },
+          // Header
+          el(
+            'header',
+            { className: 'sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0B0C]/90 backdrop-blur-md' },
+            el(
+              'div',
+              { className: 'max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3' },
+              el(
+                'div',
+                { className: 'flex items-center gap-2.5' },
+                el(
+                  'div',
+                  { className: 'w-9 h-9 rounded-xl bg-[#E5A93B]/15 border border-[#E5A93B]/35 text-[#F6D58E] flex items-center justify-center' },
+                  svgIcon(ICONS.shield, 'w-4 h-4')
+                ),
+                el(
+                  'div',
+                  null,
+                  el('div', { className: 'text-sm font-semibold leading-tight', text: 'Anti AI Photo — Admin' }),
+                  el('div', { className: 'text-[11px] text-[#71717A] leading-tight', text: state.user?.email || '' })
+                )
+              ),
+              el(
+                'div',
+                { className: 'flex items-center gap-2' },
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: handleExportBackupJson,
+                    title: 'Tải file JSON sao lưu toàn bộ key & máy dùng thử (để cất vào GitHub Private hoặc máy tính)',
+                    className: 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-[#131316] hover:bg-white/[0.06] text-xs text-[#F6D58E] cursor-pointer',
+                  },
+                  svgIcon(ICONS.download, 'w-3.5 h-3.5'),
+                  el('span', { className: 'hidden sm:inline', text: 'Sao lưu JSON' })
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    disabled: state.loadingData,
+                    onClick: loadAllData,
+                    className: 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-[#131316] hover:bg-white/[0.06] text-xs text-[#F4F3EF] cursor-pointer disabled:opacity-50',
+                  },
+                  svgIcon(ICONS.refresh, 'w-3.5 h-3.5'),
+                  el('span', { className: 'hidden sm:inline', text: 'Làm mới' })
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: handleSignOut,
+                    className: 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-[#131316] hover:bg-white/[0.06] text-xs text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
+                  },
+                  svgIcon(ICONS.logout, 'w-3.5 h-3.5'),
+                  el('span', { className: 'hidden sm:inline', text: 'Thoát' })
+                )
+              )
+            )
+          ),
+
+          // Body
+          el(
+            'main',
+            { className: 'flex-1 max-w-6xl w-full mx-auto px-4 py-6 space-y-5' },
+            state.dataError &&
+              el(
+                'div',
+                { className: 'rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-xs text-red-200', text: state.dataError }
+              ),
+            el(
+              'nav',
+              { className: 'flex items-center gap-2 overflow-x-auto pb-1' },
+              tabBtn('keys', 'License Key', ICONS.key, state.licenses.length),
+              tabBtn('trials', 'Máy dùng thử 1h', ICONS.cpu, state.trials.length),
+              state.isSuperAdmin && tabBtn('admins', 'Phân quyền Admin', ICONS.users, state.admins.length)
+            ),
+            state.tab === 'keys'
+              ? renderKeysTab()
+              : state.tab === 'trials'
+                ? renderTrialsTab()
+                : renderAdminsTab()
+          ),
+          renderConfirmModal()
+        );
+      }
+
+      function render() {
+        const root = document.getElementById('app');
+        if (!root) return;
+        const active = document.activeElement;
+        const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
+        const selStart = active && typeof active.selectionStart === 'number' ? active.selectionStart : null;
+        const selEnd = active && typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
+
+        clearNode(root);
+        if (!state.authReady) {
+          root.appendChild(
+            el(
+              'div',
+              { className: 'flex-1 flex items-center justify-center text-xs text-[#A1A1AA]' },
+              'Đang khởi tạo Admin Portal...'
+            )
+          );
+          return;
+        }
+        if (!state.user || !state.isAdmin) {
+          root.appendChild(renderSignInView());
+          return;
+        }
+        root.appendChild(renderDashboard());
+
+        if (focusKey) {
+          const next = root.querySelector(`[data-focus-key="${focusKey}"]`);
+          if (next) {
+            next.focus();
+            if (selStart !== null && selEnd !== null && typeof next.setSelectionRange === 'function') {
+              try {
+                next.setSelectionRange(selStart, selEnd);
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
+      }
+
+      // Live countdown update without full re-render
+      function startTicker() {
+        if (tickTimer) clearInterval(tickTimer);
+        tickTimer = setInterval(() => {
+          if (state.tab !== 'trials') return;
+          document.querySelectorAll('[data-trial-countdown]').forEach((badge) => {
+            const id = badge.getAttribute('data-trial-countdown');
+            const rec = state.trials.find((t) => t.machineId === id);
+            if (!rec || rec.blocked) return;
+            const remain = Math.max(0, rec.expiresAtMs - Date.now());
+            badge.textContent = remain > 0 ? `Còn ${formatCountdown(remain)}` : 'Hết hạn 1h';
+          });
+        }, 1000);
+      }
+
+      // Export JSON snapshot for safe private backup (e.g. GitHub Private / offline drive)
+      function handleExportBackupJson() {
+        try {
+          const payload = {
+            exportedAt: new Date().toISOString(),
+            exportedBy: state.user?.email || '',
+            projectId: FIREBASE_CONFIG.projectId,
+            databaseId: FIREBASE_CONFIG.firestoreDatabaseId,
+            licenses: state.licenses,
+            trials: state.trials,
+          };
+          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `anti-ai-photo-backup-${stamp}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          notify('Đã tải bản sao lưu JSON (hãy cất ở nơi riêng tư).', 'success');
+        } catch {
+          notify('Không tạo được file sao lưu JSON.', 'warn');
+        }
+      }
+
+      // Security: auto sign-out after 30 minutes of inactivity
+      const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+      let idleTimer = null;
+      function resetIdleTimer() {
+        if (idleTimer) clearTimeout(idleTimer);
+        if (!state.user) return;
+        idleTimer = setTimeout(() => {
+          if (state.user) {
+            void signOut(auth);
+            notify('Phiên Admin đã tự động đăng xuất sau 30 phút không thao tác.', 'warn');
+          }
+        }, IDLE_TIMEOUT_MS);
+      }
+      ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach((evt) => {
+        window.addEventListener(evt, resetIdleTimer, { passive: true });
+      });
+
+      // Boot
+      onAuthStateChanged(auth, async (fbUser) => {
+        state.user = fbUser;
+        if (fbUser) {
+          const role = await checkRole(fbUser);
+          state.isAdmin = role.isAdmin;
+          state.isSuperAdmin = role.isSuperAdmin;
+          state.authReady = true;
+          resetIdleTimer();
+          render();
+          if (role.isAdmin) await loadAllData();
+        } else {
+          if (idleTimer) clearTimeout(idleTimer);
+          state.isAdmin = false;
+          state.isSuperAdmin = false;
+          state.authReady = true;
+          render();
+        }
+      });
+
+      startTicker();
+      render();
+    </script>
+  </body>
+</html>
