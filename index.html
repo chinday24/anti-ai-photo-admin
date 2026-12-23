@@ -57,11 +57,15 @@
     <div id="toast-root" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none"></div>
 
     <script type="module">
-      import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+      import { getApp, initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
       import {
         GoogleAuthProvider,
+        createUserWithEmailAndPassword,
         getAuth,
         onAuthStateChanged,
+        sendEmailVerification,
+        sendPasswordResetEmail,
+        signInWithEmailAndPassword,
         signInWithPopup,
         signOut,
       } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
@@ -95,6 +99,7 @@
         messagingSenderId: '640422812802',
       };
 
+      const SECONDARY_APP_NAME = 'account-creator';
       const SUPER_ADMIN_EMAILS = ['chinhmanh29@gmail.com', 'baebechinh@gmail.com'];
       const LICENSES_COL = 'licenses';
       const TRIALS_COL = 'trials';
@@ -144,8 +149,14 @@
           preboundMachineId: '',
         },
         adminForm: {
+          mode: 'password', // 'password' | 'uid'
           uid: '',
           email: '',
+          password: '',
+        },
+        loginForm: {
+          email: '',
+          password: '',
         },
         confirmDelete: null, // { kind: 'key' | 'trial' | 'admin', id: string, label: string }
         toast: null,
@@ -501,6 +512,109 @@
         }
       }
 
+      function passwordAuthErrorMessage(err) {
+        const code = err && err.code ? String(err.code) : '';
+        switch (code) {
+          case 'auth/invalid-credential':
+          case 'auth/wrong-password':
+          case 'auth/user-not-found':
+          case 'auth/invalid-email':
+            return 'Email hoặc mật khẩu không đúng.';
+          case 'auth/too-many-requests':
+            return 'Thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.';
+          case 'auth/user-disabled':
+            return 'Tài khoản này đã bị vô hiệu hoá.';
+          case 'auth/operation-not-allowed':
+            return 'Chưa bật đăng nhập Email/Password trong Firebase Console (Authentication → Sign-in method).';
+          case 'auth/network-request-failed':
+            return 'Lỗi mạng. Kiểm tra kết nối rồi thử lại.';
+          default:
+            return err && err.message ? err.message : 'Đăng nhập thất bại.';
+        }
+      }
+
+      async function finishSignIn(fbUser) {
+        state.user = fbUser;
+        const role = await checkRole(fbUser);
+        state.isAdmin = role.isAdmin;
+        state.isSuperAdmin = role.isSuperAdmin;
+        if (role.isAdmin) {
+          notify(`Đã đăng nhập quyền Admin (${fbUser.email}).`, 'success');
+          await loadAllData();
+        } else if (!fbUser.emailVerified) {
+          state.authError = `Email ${fbUser.email} chưa được xác minh. Hãy mở email xác minh rồi đăng nhập lại.`;
+        } else {
+          state.authError = `Tài khoản ${fbUser.email} chưa được cấp quyền Admin.`;
+        }
+      }
+
+      async function handlePasswordSignIn(e) {
+        if (e) e.preventDefault();
+        const email = String(state.loginForm.email || '').trim().toLowerCase();
+        const password = String(state.loginForm.password || '');
+        if (!email || !password) {
+          state.authError = 'Vui lòng nhập email và mật khẩu.';
+          render();
+          return;
+        }
+        state.authBusy = true;
+        state.authError = '';
+        render();
+        try {
+          const res = await signInWithEmailAndPassword(auth, email, password);
+          state.loginForm.password = '';
+          await finishSignIn(res.user);
+        } catch (err) {
+          state.authError = passwordAuthErrorMessage(err);
+        } finally {
+          state.authBusy = false;
+          render();
+        }
+      }
+
+      async function handlePasswordReset() {
+        const email = String(state.loginForm.email || '').trim().toLowerCase();
+        if (!email) {
+          state.authError = 'Nhập email vào ô đăng nhập trước khi bấm "Quên mật khẩu".';
+          render();
+          return;
+        }
+        state.authBusy = true;
+        state.authError = '';
+        render();
+        try {
+          await sendPasswordResetEmail(auth, email);
+        } catch (err) {
+          const code = err && err.code ? String(err.code) : '';
+          // Do not reveal whether the account exists.
+          if (code !== 'auth/user-not-found' && code !== 'auth/invalid-email') {
+            state.authError = passwordAuthErrorMessage(err);
+            state.authBusy = false;
+            render();
+            return;
+          }
+        }
+        notify('Nếu email này có tài khoản, một thư đặt lại mật khẩu đã được gửi.', 'info');
+        state.authBusy = false;
+        render();
+      }
+
+      async function handleResendVerification() {
+        if (!auth.currentUser) return;
+        try {
+          await sendEmailVerification(auth.currentUser);
+          notify('Đã gửi lại email xác minh. Kiểm tra hộp thư (cả mục Spam).', 'success');
+        } catch (err) {
+          const code = err && err.code ? String(err.code) : '';
+          notify(
+            code === 'auth/too-many-requests'
+              ? 'Gửi quá nhiều lần, vui lòng đợi vài phút.'
+              : 'Không thể gửi email xác minh.',
+            'warn'
+          );
+        }
+      }
+
       async function handleSignIn() {
         state.authBusy = true;
         state.authError = '';
@@ -509,16 +623,7 @@
           const provider = new GoogleAuthProvider();
           provider.setCustomParameters({ prompt: 'select_account' });
           const res = await signInWithPopup(auth, provider);
-          state.user = res.user;
-          const role = await checkRole(res.user);
-          state.isAdmin = role.isAdmin;
-          state.isSuperAdmin = role.isSuperAdmin;
-          if (role.isAdmin) {
-            notify(`Đã đăng nhập quyền Admin (${res.user.email}).`, 'success');
-            await loadAllData();
-          } else {
-            state.authError = `Tài khoản ${res.user.email} chưa được cấp quyền Admin.`;
-          }
+          await finishSignIn(res.user);
         } catch (err) {
           const code = err && err.code ? String(err.code) : '';
           if (code === 'auth/unauthorized-domain') {
@@ -695,22 +800,125 @@
         }
       }
 
+      // Add (positive) or subtract (negative) days from a key. Never goes before "now".
+      function adjustKeyDays(r, days) {
+        days = Math.round(Number(days));
+        if (!Number.isFinite(days) || days === 0) return;
+        if (r.isLifetime) {
+          notify('Key vĩnh viễn không có hạn để cộng/trừ ngày.', 'warn');
+          return;
+        }
+        const now = Date.now();
+        const hasFuture = Boolean(r.expiresAtMs && r.expiresAtMs > now);
+        if (days < 0 && !hasFuture) {
+          notify('Key đã hết hạn hoặc không rõ hạn, không thể trừ thêm.', 'warn');
+          return;
+        }
+        const base = hasFuture ? r.expiresAtMs : now;
+        const nextMs = Math.max(now, base + days * 86400 * 1000);
+        const nextDays = Math.min(36500, Math.max(0, (r.durationDays || 0) + days));
+        void mutateKey(
+          r.key,
+          { isLifetime: false, expiresAt: Timestamp.fromMillis(nextMs), durationDays: nextDays },
+          days > 0
+            ? `Đã cộng +${days} ngày cho ${r.key}.`
+            : `Đã trừ ${Math.abs(days)} ngày của ${r.key}. Hạn mới: ${formatDateTime(nextMs)}.`
+        );
+      }
+
+      function promptKeyDays(r) {
+        const raw = window.prompt(
+          `Nhập số ngày cho ${r.key}.\nSố dương = cộng thêm, số âm = trừ đi (ví dụ 15 hoặc -10).`,
+          '30'
+        );
+        if (raw === null) return;
+        const n = Math.round(Number(raw));
+        if (!Number.isFinite(n) || n === 0 || Math.abs(n) > 3650) {
+          notify('Số ngày không hợp lệ (tối đa ±3650).', 'warn');
+          return;
+        }
+        adjustKeyDays(r, n);
+      }
+
+      // Add (positive) or subtract (negative) hours from a trial. Never goes before "now".
+      function adjustTrialHours(t, hours) {
+        const now = Date.now();
+        if (hours < 0 && t.expiresAtMs <= now) {
+          notify('Thời gian dùng thử của máy này đã hết, không thể trừ thêm.', 'warn');
+          return;
+        }
+        const base = t.expiresAtMs > now ? t.expiresAtMs : now;
+        const nextMs = Math.max(now, base + hours * 3600 * 1000);
+        const patch = { expiresAt: Timestamp.fromMillis(nextMs) };
+        if (hours > 0) patch.blocked = false; // subtracting leaves the block state untouched
+        void mutateTrial(
+          t.machineId,
+          patch,
+          hours > 0
+            ? `Đã cộng +${hours} giờ cho ${t.machineId}.`
+            : `Đã trừ ${Math.abs(hours)} giờ của ${t.machineId}. Hạn mới: ${formatDateTime(nextMs)}.`
+        );
+      }
+
+      async function handleSendAdminReset(email) {
+        try {
+          await sendPasswordResetEmail(auth, email);
+          notify(`Đã gửi email đặt lại mật khẩu tới ${email}.`, 'success');
+        } catch {
+          notify('Không thể gửi email đặt lại mật khẩu.', 'warn');
+        }
+      }
+
       async function handleAddAdmin(e) {
         e.preventDefault();
         if (!state.isSuperAdmin || !state.user) return;
-        const uid = String(state.adminForm.uid || '').trim();
+        const byPassword = state.adminForm.mode === 'password';
+        let uid = String(state.adminForm.uid || '').trim();
         const email = String(state.adminForm.email || '').trim().toLowerCase();
-        if (!UID_REGEX.test(uid)) {
-          notify('Firebase UID không hợp lệ.', 'warn');
-          return;
-        }
+        const password = String(state.adminForm.password || '');
         if (!EMAIL_REGEX.test(email)) {
           notify('Email không hợp lệ.', 'warn');
+          return;
+        }
+        if (byPassword) {
+          if (password.length < 8 || password.length > 128) {
+            notify('Mật khẩu phải có từ 8 đến 128 ký tự.', 'warn');
+            return;
+          }
+        } else if (!UID_REGEX.test(uid)) {
+          notify('Firebase UID không hợp lệ.', 'warn');
           return;
         }
         state.actionBusyId = 'add-admin';
         render();
         try {
+          let verificationSent = false;
+          if (byPassword) {
+            // Secondary app so the Super Admin session is not replaced by the new account.
+            let secondaryApp;
+            try {
+              secondaryApp = getApp(SECONDARY_APP_NAME);
+            } catch {
+              secondaryApp = initializeApp(FIREBASE_CONFIG, SECONDARY_APP_NAME);
+            }
+            const secondaryAuth = getAuth(secondaryApp);
+            try {
+              const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+              uid = cred.user.uid;
+              try {
+                await sendEmailVerification(cred.user);
+                verificationSent = true;
+              } catch {
+                // Admin can use "Gửi lại email xác minh" after signing in.
+              }
+            } finally {
+              try {
+                await signOut(secondaryAuth);
+              } catch {
+                // ignore
+              }
+            }
+          }
           await setDoc(doc(db, ADMINS_COL, uid), {
             email,
             role: 'admin',
@@ -719,10 +927,29 @@
           });
           state.adminForm.uid = '';
           state.adminForm.email = '';
-          notify(`Đã cấp quyền Admin phụ cho ${email}.`, 'success');
+          state.adminForm.password = '';
+          notify(
+            byPassword
+              ? `Đã tạo tài khoản và cấp quyền Admin cho ${email}. ${
+                  verificationSent
+                    ? 'Email xác minh đã được gửi; Admin phải xác minh trước khi đăng nhập.'
+                    : 'Chưa gửi được email xác minh; Admin có thể bấm gửi lại sau khi đăng nhập.'
+                }`
+              : `Đã cấp quyền Admin phụ cho ${email}.`,
+            'success'
+          );
           await loadAllData();
         } catch (err) {
-          notify(err && err.message ? err.message : 'Không thêm được Admin phụ.', 'warn');
+          const code = err && err.code ? String(err.code) : '';
+          let msg = err && err.message ? err.message : 'Không thêm được Admin phụ.';
+          if (code === 'auth/email-already-in-use') {
+            msg = 'Email này đã có tài khoản. Hãy dùng chế độ "Thêm bằng UID có sẵn" hoặc gửi email đặt lại mật khẩu.';
+          } else if (code === 'auth/operation-not-allowed') {
+            msg = 'Chưa bật đăng nhập Email/Password trong Firebase Console (Authentication → Sign-in method).';
+          } else if (code === 'auth/weak-password') {
+            msg = 'Mật khẩu quá yếu, hãy dùng mật khẩu dài và khó đoán hơn.';
+          }
+          notify(msg, 'warn');
         } finally {
           state.actionBusyId = '';
           render();
@@ -820,6 +1047,18 @@
                 el('div', { text: state.authError }),
                 state.user &&
                   !state.isAdmin &&
+                  !state.user.emailVerified &&
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'underline text-red-100 hover:text-white cursor-pointer',
+                      onClick: handleResendVerification,
+                    },
+                    'Gửi lại email xác minh'
+                  ),
+                state.user &&
+                  !state.isAdmin &&
                   el(
                     'div',
                     { className: 'pt-1 flex items-center justify-between gap-2 text-[11px] font-mono text-red-100/90' },
@@ -836,16 +1075,67 @@
                   )
               ),
             el(
+              'form',
+              { onSubmit: handlePasswordSignIn, className: 'space-y-2.5 text-left' },
+              el('input', {
+                type: 'email',
+                autocomplete: 'username',
+                value: state.loginForm.email,
+                onInput: (e) => {
+                  state.loginForm.email = e.target.value;
+                },
+                placeholder: 'Email Admin',
+                className: 'w-full rounded-xl border border-white/10 bg-[#0B0B0C] px-3.5 py-2.5 text-xs text-[#F4F3EF]',
+              }),
+              el('input', {
+                type: 'password',
+                autocomplete: 'current-password',
+                value: state.loginForm.password,
+                onInput: (e) => {
+                  state.loginForm.password = e.target.value;
+                },
+                placeholder: 'Mật khẩu',
+                className: 'w-full rounded-xl border border-white/10 bg-[#0B0B0C] px-3.5 py-2.5 text-xs text-[#F4F3EF]',
+              }),
+              el(
+                'button',
+                {
+                  type: 'submit',
+                  disabled: state.authBusy,
+                  className:
+                    'w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-sm py-3 px-4 transition-colors cursor-pointer disabled:opacity-60',
+                },
+                state.authBusy ? 'Đang xác thực...' : 'Đăng nhập'
+              ),
+              el(
+                'button',
+                {
+                  type: 'button',
+                  disabled: state.authBusy,
+                  onClick: handlePasswordReset,
+                  className: 'block mx-auto text-[11px] text-[#A1A1AA] hover:text-[#F6D58E] underline cursor-pointer disabled:opacity-60',
+                },
+                'Quên mật khẩu?'
+              )
+            ),
+            el(
+              'div',
+              { className: 'flex items-center gap-3 text-[10px] uppercase tracking-wider text-[#52525B]' },
+              el('div', { className: 'flex-1 h-px bg-white/[0.08]' }),
+              'hoặc',
+              el('div', { className: 'flex-1 h-px bg-white/[0.08]' })
+            ),
+            el(
               'button',
               {
                 type: 'button',
                 disabled: state.authBusy,
                 onClick: handleSignIn,
                 className:
-                  'w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-sm py-3 px-4 transition-colors cursor-pointer disabled:opacity-60',
+                  'w-full inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] hover:bg-white/[0.1] text-[#F4F3EF] font-semibold text-sm py-3 px-4 transition-colors cursor-pointer disabled:opacity-60',
               },
               svgIcon(ICONS.shield, 'w-4 h-4'),
-              state.authBusy ? 'Đang xác thực...' : 'Đăng nhập Admin bằng Google'
+              'Đăng nhập Admin bằng Google'
             ),
             state.user &&
               !state.isAdmin &&
@@ -1240,28 +1530,64 @@
                     el(
                       'div',
                       { className: 'flex flex-wrap gap-1.5 shrink-0' },
+                      !r.isLifetime &&
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            disabled: busy,
+                            title: 'Trừ 7 ngày',
+                            onClick: () => adjustKeyDays(r, -7),
+                            className: 'px-2.5 py-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-[11px] text-red-300 cursor-pointer disabled:opacity-50',
+                          },
+                          '-7n'
+                        ),
+                      !r.isLifetime &&
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            disabled: busy,
+                            title: 'Trừ 30 ngày',
+                            onClick: () => adjustKeyDays(r, -30),
+                            className: 'px-2.5 py-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-[11px] text-red-300 cursor-pointer disabled:opacity-50',
+                          },
+                          '-30n'
+                        ),
                       el(
                         'button',
                         {
                           type: 'button',
                           disabled: busy,
-                          onClick: () => {
-                            const base =
-                              !r.isLifetime && r.expiresAtMs && r.expiresAtMs > Date.now()
-                                ? r.expiresAtMs
-                                : Date.now();
-                            const nextMs = base + 30 * 86400 * 1000;
-                            const nextDays = Math.min(36500, (r.isLifetime ? 0 : r.durationDays) + 30);
-                            void mutateKey(
-                              r.key,
-                              { isLifetime: false, expiresAt: Timestamp.fromMillis(nextMs), durationDays: nextDays },
-                              `Đã gia hạn +30 ngày cho ${r.key}.`
-                            );
-                          },
+                          title: 'Cộng 7 ngày',
+                          onClick: () => adjustKeyDays(r, 7),
+                          className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F4F3EF] cursor-pointer disabled:opacity-50',
+                        },
+                        '+7n'
+                      ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          title: 'Cộng 30 ngày',
+                          onClick: () => adjustKeyDays(r, 30),
                           className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F4F3EF] cursor-pointer disabled:opacity-50',
                         },
                         '+30n'
                       ),
+                      !r.isLifetime &&
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            disabled: busy,
+                            title: 'Nhập số ngày cộng (dương) hoặc trừ (âm)',
+                            onClick: () => promptKeyDays(r),
+                            className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F6D58E] cursor-pointer disabled:opacity-50',
+                          },
+                          '± Tuỳ chỉnh'
+                        ),
                       !r.isLifetime &&
                         el(
                           'button',
@@ -1459,14 +1785,18 @@
                         {
                           type: 'button',
                           disabled: busy,
-                          onClick: () => {
-                            const base = t.expiresAtMs > Date.now() ? t.expiresAtMs : Date.now();
-                            void mutateTrial(
-                              t.machineId,
-                              { expiresAt: Timestamp.fromMillis(base + 3600 * 1000), blocked: false },
-                              `Đã cộng +1 giờ cho ${t.machineId}.`
-                            );
-                          },
+                          title: 'Trừ 1 giờ dùng thử (tối thiểu về thời điểm hiện tại)',
+                          onClick: () => adjustTrialHours(t, -1),
+                          className: 'px-2.5 py-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-[11px] text-red-300 cursor-pointer disabled:opacity-50',
+                        },
+                        '-1 giờ'
+                      ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          disabled: busy,
+                          onClick: () => adjustTrialHours(t, 1),
                           className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F4F3EF] cursor-pointer disabled:opacity-50',
                         },
                         '+1 giờ'
@@ -1570,27 +1900,56 @@
                 el('h2', { className: 'text-sm font-semibold text-[#F4F3EF]', text: 'Thêm Admin phụ' }),
                 el(
                   'div',
-                  { className: 'grid grid-cols-1 sm:grid-cols-2 gap-3' },
-                  el(
-                    'label',
-                    { className: 'block space-y-1 text-xs' },
-                    el('span', { className: 'text-[#A1A1AA]', text: 'Firebase UID của nhân sự' }),
-                    el('input', {
-                      type: 'text',
-                      value: state.adminForm.uid,
-                      onInput: (e) => {
-                        state.adminForm.uid = e.target.value;
+                  { className: 'inline-flex p-0.5 rounded-lg bg-[#0B0B0C] border border-white/10 gap-0.5' },
+                  [
+                    ['password', 'Tạo tài khoản email + mật khẩu'],
+                    ['uid', 'Thêm bằng UID có sẵn'],
+                  ].map(([mode, label]) =>
+                    el(
+                      'button',
+                      {
+                        type: 'button',
+                        onClick: () => {
+                          state.adminForm.mode = mode;
+                          render();
+                        },
+                        className:
+                          state.adminForm.mode === mode
+                            ? 'px-3 py-1.5 rounded-md text-[11px] font-semibold bg-[#E5A93B] text-[#0B0B0C] cursor-pointer'
+                            : 'px-3 py-1.5 rounded-md text-[11px] font-semibold text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
                       },
-                      placeholder: 'VD: Abc123xyz...',
-                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
-                    })
-                  ),
+                      label
+                    )
+                  )
+                ),
+                el(
+                  'div',
+                  { className: 'grid grid-cols-1 sm:grid-cols-2 gap-3' },
+                  state.adminForm.mode === 'uid' &&
+                    el(
+                      'label',
+                      { className: 'block space-y-1 text-xs' },
+                      el('span', { className: 'text-[#A1A1AA]', text: 'Firebase UID của nhân sự' }),
+                      el('input', {
+                        type: 'text',
+                        value: state.adminForm.uid,
+                        onInput: (e) => {
+                          state.adminForm.uid = e.target.value;
+                        },
+                        placeholder: 'VD: Abc123xyz...',
+                        className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
+                      })
+                    ),
                   el(
                     'label',
                     { className: 'block space-y-1 text-xs' },
-                    el('span', { className: 'text-[#A1A1AA]', text: 'Email Google của nhân sự' }),
+                    el('span', {
+                      className: 'text-[#A1A1AA]',
+                      text: state.adminForm.mode === 'password' ? 'Email của nhân sự' : 'Email Google của nhân sự',
+                    }),
                     el('input', {
                       type: 'email',
+                      autocomplete: 'off',
                       value: state.adminForm.email,
                       onInput: (e) => {
                         state.adminForm.email = e.target.value;
@@ -1598,8 +1957,29 @@
                       placeholder: 'nhanvien@gmail.com',
                       className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
                     })
-                  )
+                  ),
+                  state.adminForm.mode === 'password' &&
+                    el(
+                      'label',
+                      { className: 'block space-y-1 text-xs' },
+                      el('span', { className: 'text-[#A1A1AA]', text: 'Mật khẩu (tối thiểu 8 ký tự)' }),
+                      el('input', {
+                        type: 'password',
+                        autocomplete: 'new-password',
+                        value: state.adminForm.password,
+                        onInput: (e) => {
+                          state.adminForm.password = e.target.value;
+                        },
+                        placeholder: '••••••••',
+                        className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
+                      })
+                    )
                 ),
+                state.adminForm.mode === 'password' &&
+                  el('p', {
+                    className: 'text-[11px] leading-relaxed text-[#71717A]',
+                    text: 'Hệ thống tạo tài khoản, gửi email xác minh và cấp quyền Admin. Admin mới phải bấm link xác minh trong email trước khi đăng nhập được. Cần bật Email/Password trong Firebase Console → Authentication → Sign-in method.',
+                  }),
                 el(
                   'button',
                   {
@@ -1632,16 +2012,30 @@
                       ),
                       state.isSuperAdmin &&
                         el(
-                          'button',
-                          {
-                            type: 'button',
-                            onClick: () => {
-                              state.confirmDelete = { kind: 'admin', id: a.uid, label: `Admin ${a.email}` };
-                              render();
+                          'div',
+                          { className: 'flex items-center gap-1.5 shrink-0' },
+                          el(
+                            'button',
+                            {
+                              type: 'button',
+                              title: 'Gửi email đặt lại mật khẩu',
+                              onClick: () => handleSendAdminReset(a.email),
+                              className: 'px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#D4D4D8] cursor-pointer',
                             },
-                            className: 'px-2.5 py-1 rounded-lg border border-red-500/30 bg-red-500/10 text-[11px] text-red-300 cursor-pointer shrink-0',
-                          },
-                          'Thu hồi'
+                            'Đặt lại mật khẩu'
+                          ),
+                          el(
+                            'button',
+                            {
+                              type: 'button',
+                              onClick: () => {
+                                state.confirmDelete = { kind: 'admin', id: a.uid, label: `Admin ${a.email}` };
+                                render();
+                              },
+                              className: 'px-2.5 py-1 rounded-lg border border-red-500/30 bg-red-500/10 text-[11px] text-red-300 cursor-pointer',
+                            },
+                            'Thu hồi'
+                          )
                         )
                     )
                   )
