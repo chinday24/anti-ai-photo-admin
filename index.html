@@ -104,6 +104,7 @@
       const LICENSES_COL = 'licenses';
       const TRIALS_COL = 'trials';
       const ADMINS_COL = 'admins';
+      const ACCESS_REQ_COL = 'accessRequests';
       const TRIAL_DURATION_MS = 60 * 60 * 1000;
       const KEY_REGEX = /^[A-Z0-9_-]{6,40}$/;
       const MACHINE_REGEX = /^[A-Z0-9_-]{8,64}$/;
@@ -158,7 +159,12 @@
           email: '',
           password: '',
         },
-        confirmDelete: null, // { kind: 'key' | 'trial' | 'admin', id: string, label: string }
+        confirmDelete: null, // { kind: 'key' | 'trial' | 'admin' | 'request', id: string, label: string }
+        timeModal: null, // { kind: 'key' | 'trial', id, mode: 'add'|'sub'|'set'|'lifetime', unit, amount }
+        lastLoadedAt: 0,
+        requests: [], // pending access requests from signed-in non-admin users
+        requestsUnavailable: false, // true when Firestore rules for accessRequests are not published yet
+        adminNotice: null, // { email } shown when the email already has an account
         toast: null,
       };
 
@@ -389,11 +395,16 @@
         }
       }
 
-      async function loadAllData(retriedAfterRefresh = false) {
+      // silent = background refresh: no loading flash, keeps current data on screen.
+      async function loadAllData(retriedAfterRefresh = false, silent = false) {
         if (!state.isAdmin) return;
-        state.loadingData = true;
-        state.dataError = '';
-        render();
+        if (!silent) {
+          state.loadingData = true;
+          state.dataError = '';
+          render();
+        } else {
+          state.loadingData = true;
+        }
         try {
           const tasks = [
             fetchCollectionWithFallback(LICENSES_COL, 'createdAt', 200),
@@ -401,25 +412,30 @@
           ];
           if (state.isSuperAdmin) {
             tasks.push(getDocs(query(collection(db, ADMINS_COL), limit(50))));
+            tasks.push(getDocs(query(collection(db, ACCESS_REQ_COL), limit(100))));
           }
 
           const results = await Promise.allSettled(tasks);
           const licRes = results[0];
           const trialRes = results[1];
           const admRes = state.isSuperAdmin ? results[2] : null;
+          const reqRes = state.isSuperAdmin ? results[3] : null;
 
           const failedErrors = [];
-          const hasPermError = results.some(
-            (r) =>
-              r.status === 'rejected' &&
-              (r.reason?.code === 'permission-denied' ||
-                String(r.reason?.message || '').toLowerCase().includes('permission'))
-          );
+          // accessRequests is optional (needs newer Firestore rules), so it is not counted here.
+          const hasPermError = results
+            .slice(0, state.isSuperAdmin ? 3 : 2)
+            .some(
+              (r) =>
+                r.status === 'rejected' &&
+                (r.reason?.code === 'permission-denied' ||
+                  String(r.reason?.message || '').toLowerCase().includes('permission'))
+            );
 
           if (hasPermError && !retriedAfterRefresh && state.user) {
             try {
               await state.user.getIdToken(true);
-              return await loadAllData(true);
+              return await loadAllData(true, silent);
             } catch {
               // continue to report actual errors below
             }
@@ -494,12 +510,35 @@
             }
           } else {
             state.admins = [];
+            state.requests = [];
+          }
+
+          if (reqRes) {
+            if (reqRes.status === 'fulfilled') {
+              state.requestsUnavailable = false;
+              state.requests = reqRes.value.docs
+                .map((d) => {
+                  const data = d.data() || {};
+                  return {
+                    uid: d.id,
+                    email: typeof data.email === 'string' ? data.email : '',
+                    lastLoginAtMs: toMillis(data.lastLoginAt),
+                  };
+                })
+                .sort((a, b) => (b.lastLoginAtMs || 0) - (a.lastLoginAtMs || 0));
+            } else {
+              state.requestsUnavailable = true;
+              state.requests = [];
+            }
           }
 
           if (failedErrors.length > 0) {
             state.dataError = hasPermError
               ? `Lỗi quyền Firestore (${failedErrors.join(' | ')}). Hãy kiểm tra email ${state.user?.email || ''} đã xác minh Google và Rules đã được triển khai mới nhất.`
               : failedErrors.join(' | ');
+          } else {
+            state.dataError = '';
+            state.lastLoadedAt = Date.now();
           }
         } catch (err) {
           state.dataError =
@@ -544,7 +583,26 @@
         } else if (!fbUser.emailVerified) {
           state.authError = `Email ${fbUser.email} chưa được xác minh. Hãy mở email xác minh rồi đăng nhập lại.`;
         } else {
-          state.authError = `Tài khoản ${fbUser.email} chưa được cấp quyền Admin.`;
+          const sent = await recordAccessRequest(fbUser);
+          state.authError = sent
+            ? `Tài khoản ${fbUser.email} chưa được cấp quyền Admin. Yêu cầu truy cập đã được gửi; hãy báo Super Admin vào tab "Phân quyền Admin" để cấp quyền.`
+            : `Tài khoản ${fbUser.email} chưa được cấp quyền Admin. Hãy gửi UID bên dưới cho Super Admin để được cấp quyền.`;
+        }
+      }
+
+      // Lets a signed-in, verified, non-admin person appear in the Super Admin's
+      // "Yêu cầu truy cập" list. Silently ignored if the Firestore rules for it are not published yet.
+      async function recordAccessRequest(fbUser) {
+        if (!fbUser || !fbUser.emailVerified || !fbUser.email) return false;
+        try {
+          await setDoc(doc(db, ACCESS_REQ_COL, fbUser.uid), {
+            email: String(fbUser.email).trim().toLowerCase(),
+            lastLoginAt: serverTimestamp(),
+          });
+          return true;
+        } catch {
+          // rules not published or offline: nothing else to do
+          return false;
         }
       }
 
@@ -755,7 +813,7 @@
           state.form.label = '';
           state.form.preboundMachineId = '';
           state.showCreateForm = false;
-          await loadAllData();
+          await loadAllData(false, true);
         } catch (err) {
           notify(err && err.message ? err.message : 'Lỗi tạo License Key.', 'warn');
         } finally {
@@ -773,7 +831,7 @@
             updatedAt: serverTimestamp(),
           });
           notify(successMsg, 'success');
-          await loadAllData();
+          await loadAllData(false, true);
         } catch (err) {
           notify(err && err.message ? err.message : 'Không cập nhật được key.', 'warn');
         } finally {
@@ -791,7 +849,7 @@
             updatedAt: serverTimestamp(),
           });
           notify(successMsg, 'success');
-          await loadAllData();
+          await loadAllData(false, true);
         } catch (err) {
           notify(err && err.message ? err.message : 'Không cập nhật được máy dùng thử.', 'warn');
         } finally {
@@ -800,64 +858,162 @@
         }
       }
 
-      // Add (positive) or subtract (negative) days from a key. Never goes before "now".
-      function adjustKeyDays(r, days) {
-        days = Math.round(Number(days));
-        if (!Number.isFinite(days) || days === 0) return;
-        if (r.isLifetime) {
-          notify('Key vĩnh viễn không có hạn để cộng/trừ ngày.', 'warn');
-          return;
-        }
-        const now = Date.now();
-        const hasFuture = Boolean(r.expiresAtMs && r.expiresAtMs > now);
-        if (days < 0 && !hasFuture) {
-          notify('Key đã hết hạn hoặc không rõ hạn, không thể trừ thêm.', 'warn');
-          return;
-        }
-        const base = hasFuture ? r.expiresAtMs : now;
-        const nextMs = Math.max(now, base + days * 86400 * 1000);
-        const nextDays = Math.min(36500, Math.max(0, (r.durationDays || 0) + days));
-        void mutateKey(
-          r.key,
-          { isLifetime: false, expiresAt: Timestamp.fromMillis(nextMs), durationDays: nextDays },
-          days > 0
-            ? `Đã cộng +${days} ngày cho ${r.key}.`
-            : `Đã trừ ${Math.abs(days)} ngày của ${r.key}. Hạn mới: ${formatDateTime(nextMs)}.`
-        );
+      // ===============================================================
+      // Time adjustment (shared by License Keys and 1-hour trial machines)
+      // Modes: add | sub | set (from now) | lifetime (keys only).
+      // Units: minute | hour | day. Subtracting never goes before "now".
+      // ===============================================================
+      const UNIT_MS = { minute: 60 * 1000, hour: 3600 * 1000, day: 86400 * 1000 };
+      const UNIT_LABEL = { minute: 'phút', hour: 'giờ', day: 'ngày' };
+      const MAX_ADJUST_MS = 3650 * 86400 * 1000;
+      const TIME_PRESETS = [
+        ['30 phút', 30, 'minute'],
+        ['1 giờ', 1, 'hour'],
+        ['6 giờ', 6, 'hour'],
+        ['12 giờ', 12, 'hour'],
+        ['1 ngày', 1, 'day'],
+        ['7 ngày', 7, 'day'],
+        ['30 ngày', 30, 'day'],
+        ['1 năm', 365, 'day'],
+      ];
+
+      function getTimeModalRecord() {
+        const tm = state.timeModal;
+        if (!tm) return null;
+        return tm.kind === 'key'
+          ? state.licenses.find((r) => r.key === tm.id) || null
+          : state.trials.find((t) => t.machineId === tm.id) || null;
       }
 
-      function promptKeyDays(r) {
-        const raw = window.prompt(
-          `Nhập số ngày cho ${r.key}.\nSố dương = cộng thêm, số âm = trừ đi (ví dụ 15 hoặc -10).`,
-          '30'
-        );
-        if (raw === null) return;
-        const n = Math.round(Number(raw));
-        if (!Number.isFinite(n) || n === 0 || Math.abs(n) > 3650) {
-          notify('Số ngày không hợp lệ (tối đa ±3650).', 'warn');
-          return;
+      function computeTimeChange(rec, tm) {
+        const now = Date.now();
+        if (tm.mode === 'lifetime') {
+          if (tm.kind !== 'key') return { ok: false, error: 'Chỉ License Key mới có chế độ vĩnh viễn.' };
+          if (rec.isLifetime) return { ok: false, error: 'Key này đã là vĩnh viễn.' };
+          return { ok: true, lifetime: true };
         }
-        adjustKeyDays(r, n);
+        const amount = Number(tm.amount);
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return { ok: false, error: 'Nhập số lượng lớn hơn 0.' };
+        }
+        const deltaMs = Math.round(amount * UNIT_MS[tm.unit]);
+        if (deltaMs < 60 * 1000) return { ok: false, error: 'Tối thiểu 1 phút.' };
+        if (deltaMs > MAX_ADJUST_MS) return { ok: false, error: 'Tối đa 3650 ngày cho mỗi lần điều chỉnh.' };
+
+        const isLifetime = tm.kind === 'key' && rec.isLifetime;
+        const hasFuture = !isLifetime && Boolean(rec.expiresAtMs && rec.expiresAtMs > now);
+
+        if (tm.mode === 'set') return { ok: true, nextMs: now + deltaMs, deltaMs };
+        if (isLifetime) {
+          return {
+            ok: false,
+            error: 'Key đang vĩnh viễn nên không cộng/trừ được. Hãy chọn "Đặt hạn mới" để chuyển sang có thời hạn.',
+          };
+        }
+        if (tm.mode === 'add') {
+          return { ok: true, nextMs: (hasFuture ? rec.expiresAtMs : now) + deltaMs, deltaMs };
+        }
+        // subtract
+        if (!hasFuture) return { ok: false, error: 'Đã hết hạn, không còn thời gian để trừ.' };
+        const raw = rec.expiresAtMs - deltaMs;
+        return { ok: true, nextMs: Math.max(now, raw), deltaMs, expiresNow: raw <= now };
       }
 
-      // Add (positive) or subtract (negative) hours from a trial. Never goes before "now".
-      function adjustTrialHours(t, hours) {
-        const now = Date.now();
-        if (hours < 0 && t.expiresAtMs <= now) {
-          notify('Thời gian dùng thử của máy này đã hết, không thể trừ thêm.', 'warn');
+      function describeExpiry(expiresAtMs, lifetime) {
+        if (lifetime) return 'Vĩnh viễn';
+        if (!expiresAtMs) return '—';
+        if (expiresAtMs <= Date.now()) return `${formatDateTime(expiresAtMs)} (đã hết hạn)`;
+        return `${formatDateTime(expiresAtMs)} (còn ${formatRemainingKey({ isLifetime: false, expiresAtMs })})`;
+      }
+
+      function buildTimePreview(rec, tm) {
+        const isLifetime = tm.kind === 'key' && Boolean(rec.isLifetime);
+        const current = `Hiện tại: ${describeExpiry(rec.expiresAtMs, isLifetime)}`;
+        const res = computeTimeChange(rec, tm);
+        if (!res.ok) return { ok: false, text: `${current}\n${res.error}` };
+        const next = res.lifetime ? 'Vĩnh viễn' : describeExpiry(res.nextMs, false);
+        const warn = res.expiresNow ? '\nLưu ý: thời gian trừ lớn hơn thời gian còn lại, sẽ hết hạn ngay.' : '';
+        return { ok: true, text: `${current}\nSau khi lưu: ${next}${warn}` };
+      }
+
+      function updateTimePreview() {
+        const node = document.getElementById('time-preview');
+        const btn = document.getElementById('time-submit');
+        const rec = getTimeModalRecord();
+        if (!node || !rec || !state.timeModal) return;
+        const p = buildTimePreview(rec, state.timeModal);
+        node.textContent = p.text;
+        node.className = `whitespace-pre-line rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+          p.ok ? 'border-white/10 bg-[#0B0B0C] text-[#D4D4D8]' : 'border-red-500/35 bg-red-500/10 text-red-200'
+        }`;
+        if (btn) btn.disabled = !p.ok;
+      }
+
+      function openTimeModal(kind, id) {
+        const rec =
+          kind === 'key'
+            ? state.licenses.find((r) => r.key === id)
+            : state.trials.find((t) => t.machineId === id);
+        if (!rec) return;
+        const isLifetime = kind === 'key' && rec.isLifetime;
+        state.timeModal = {
+          kind,
+          id,
+          mode: isLifetime ? 'set' : 'add',
+          unit: kind === 'key' ? 'day' : 'hour',
+          amount: kind === 'key' ? '7' : '1',
+        };
+        render();
+      }
+
+      function closeTimeModal() {
+        state.timeModal = null;
+        render();
+      }
+
+      async function applyTimeModal(e) {
+        if (e) e.preventDefault();
+        const tm = state.timeModal;
+        const rec = getTimeModalRecord();
+        if (!tm || !rec) return;
+        const res = computeTimeChange(rec, tm);
+        if (!res.ok) {
+          notify(res.error, 'warn');
           return;
         }
-        const base = t.expiresAtMs > now ? t.expiresAtMs : now;
-        const nextMs = Math.max(now, base + hours * 3600 * 1000);
-        const patch = { expiresAt: Timestamp.fromMillis(nextMs) };
-        if (hours > 0) patch.blocked = false; // subtracting leaves the block state untouched
-        void mutateTrial(
-          t.machineId,
-          patch,
-          hours > 0
-            ? `Đã cộng +${hours} giờ cho ${t.machineId}.`
-            : `Đã trừ ${Math.abs(hours)} giờ của ${t.machineId}. Hạn mới: ${formatDateTime(nextMs)}.`
-        );
+        state.timeModal = null;
+        const amountText = `${tm.amount} ${UNIT_LABEL[tm.unit]}`;
+        const verb =
+          tm.mode === 'add' ? `Đã cộng ${amountText}` : tm.mode === 'sub' ? `Đã trừ ${amountText}` : `Đã đặt hạn ${amountText}`;
+
+        if (tm.kind === 'key') {
+          if (res.lifetime) {
+            await mutateKey(
+              rec.key,
+              { isLifetime: true, expiresAt: null, durationDays: 0 },
+              `Đã nâng ${rec.key} lên Vĩnh viễn.`
+            );
+            return;
+          }
+          const wholeDays = Math.round(res.deltaMs / UNIT_MS.day);
+          const durationDays =
+            tm.mode === 'set'
+              ? Math.min(36500, Math.max(1, Math.ceil(res.deltaMs / UNIT_MS.day)))
+              : Math.min(36500, Math.max(0, (rec.durationDays || 0) + (tm.mode === 'add' ? wholeDays : -wholeDays)));
+          await mutateKey(
+            rec.key,
+            { isLifetime: false, expiresAt: Timestamp.fromMillis(res.nextMs), durationDays },
+            `${verb} cho ${rec.key}. Hạn mới: ${formatDateTime(res.nextMs)}.`
+          );
+        } else {
+          const patch = { expiresAt: Timestamp.fromMillis(res.nextMs) };
+          if (tm.mode !== 'sub') patch.blocked = false; // subtracting leaves the block state untouched
+          await mutateTrial(
+            rec.machineId,
+            patch,
+            `${verb} cho máy ${rec.machineId}. Hạn mới: ${formatDateTime(res.nextMs)}.`
+          );
+        }
       }
 
       async function handleSendAdminReset(email) {
@@ -893,29 +1049,54 @@
         render();
         try {
           let verificationSent = false;
+          // How the account was obtained: 'created' | 'request' | 'password' | 'uid'
+          let source = byPassword ? 'created' : 'uid';
           if (byPassword) {
-            // Secondary app so the Super Admin session is not replaced by the new account.
-            let secondaryApp;
-            try {
-              secondaryApp = getApp(SECONDARY_APP_NAME);
-            } catch {
-              secondaryApp = initializeApp(FIREBASE_CONFIG, SECONDARY_APP_NAME);
-            }
-            const secondaryAuth = getAuth(secondaryApp);
-            try {
-              const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
-              uid = cred.user.uid;
+            const pending = state.requests.find((r) => r.email === email);
+            if (pending) {
+              // The person already signed in once and asked for access: grant it directly.
+              uid = pending.uid;
+              source = 'request';
+            } else {
+              // Secondary app so the Super Admin session is not replaced by the new account.
+              let secondaryApp;
               try {
-                await sendEmailVerification(cred.user);
-                verificationSent = true;
+                secondaryApp = getApp(SECONDARY_APP_NAME);
               } catch {
-                // Admin can use "Gửi lại email xác minh" after signing in.
+                secondaryApp = initializeApp(FIREBASE_CONFIG, SECONDARY_APP_NAME);
               }
-            } finally {
+              const secondaryAuth = getAuth(secondaryApp);
               try {
-                await signOut(secondaryAuth);
-              } catch {
-                // ignore
+                let cred;
+                try {
+                  cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+                } catch (createErr) {
+                  if (!createErr || createErr.code !== 'auth/email-already-in-use') throw createErr;
+                  // The email already has an account (e.g. signed in with Google before).
+                  // If the password typed is that account's real password, use it.
+                  try {
+                    cred = await signInWithEmailAndPassword(secondaryAuth, email, password);
+                    source = 'password';
+                  } catch {
+                    state.adminNotice = { email };
+                    throw Object.assign(new Error('Email đã có tài khoản.'), { code: 'app/exists-no-access' });
+                  }
+                }
+                uid = cred.user.uid;
+                if (source === 'created' || !cred.user.emailVerified) {
+                  try {
+                    await sendEmailVerification(cred.user);
+                    verificationSent = true;
+                  } catch {
+                    // Admin can use "Gửi lại email xác minh" after signing in.
+                  }
+                }
+              } finally {
+                try {
+                  await signOut(secondaryAuth);
+                } catch {
+                  // ignore
+                }
               }
             }
           }
@@ -925,31 +1106,83 @@
             addedBy: state.user.uid,
             createdAt: serverTimestamp(),
           });
+          // Clean up the matching access request, if any (best effort).
+          try {
+            await deleteDoc(doc(db, ACCESS_REQ_COL, uid));
+          } catch {
+            // ignore
+          }
           state.adminForm.uid = '';
           state.adminForm.email = '';
           state.adminForm.password = '';
+          state.adminNotice = null;
+          const verifyNote = verificationSent
+            ? ' Email xác minh đã được gửi; Admin phải xác minh trước khi đăng nhập.'
+            : '';
           notify(
-            byPassword
-              ? `Đã tạo tài khoản và cấp quyền Admin cho ${email}. ${
-                  verificationSent
-                    ? 'Email xác minh đã được gửi; Admin phải xác minh trước khi đăng nhập.'
-                    : 'Chưa gửi được email xác minh; Admin có thể bấm gửi lại sau khi đăng nhập.'
-                }`
-              : `Đã cấp quyền Admin phụ cho ${email}.`,
+            source === 'created'
+              ? `Đã tạo tài khoản và cấp quyền Admin cho ${email}.${verifyNote || ' Chưa gửi được email xác minh; Admin có thể bấm gửi lại sau khi đăng nhập.'}`
+              : source === 'request'
+                ? `${email} đã có tài khoản và đã yêu cầu truy cập, đã cấp quyền Admin. Họ đăng nhập bằng cách cũ của họ (Google hoặc mật khẩu hiện có).`
+                : source === 'password'
+                  ? `${email} đã có tài khoản; dùng đúng mật khẩu hiện có nên đã cấp quyền Admin.${verifyNote}`
+                  : `Đã cấp quyền Admin phụ cho ${email}.`,
             'success'
           );
-          await loadAllData();
+          await loadAllData(false, true);
         } catch (err) {
           const code = err && err.code ? String(err.code) : '';
           let msg = err && err.message ? err.message : 'Không thêm được Admin phụ.';
-          if (code === 'auth/email-already-in-use') {
-            msg = 'Email này đã có tài khoản. Hãy dùng chế độ "Thêm bằng UID có sẵn" hoặc gửi email đặt lại mật khẩu.';
+          if (code === 'app/exists-no-access') {
+            msg = `${email} đã có tài khoản nên không tạo mới được. Xem hướng dẫn ngay trong khung cảnh báo bên dưới.`;
           } else if (code === 'auth/operation-not-allowed') {
             msg = 'Chưa bật đăng nhập Email/Password trong Firebase Console (Authentication → Sign-in method).';
           } else if (code === 'auth/weak-password') {
             msg = 'Mật khẩu quá yếu, hãy dùng mật khẩu dài và khó đoán hơn.';
           }
           notify(msg, 'warn');
+        } finally {
+          state.actionBusyId = '';
+          render();
+        }
+      }
+
+      async function handleGrantRequest(req) {
+        if (!state.isSuperAdmin || !state.user) return;
+        state.actionBusyId = `req-${req.uid}`;
+        render();
+        try {
+          await setDoc(doc(db, ADMINS_COL, req.uid), {
+            email: req.email,
+            role: 'admin',
+            addedBy: state.user.uid,
+            createdAt: serverTimestamp(),
+          });
+          try {
+            await deleteDoc(doc(db, ACCESS_REQ_COL, req.uid));
+          } catch {
+            // best effort
+          }
+          notify(`Đã cấp quyền Admin cho ${req.email}.`, 'success');
+          await loadAllData(false, true);
+        } catch (err) {
+          notify(err && err.message ? err.message : 'Không cấp được quyền Admin.', 'warn');
+        } finally {
+          state.actionBusyId = '';
+          render();
+        }
+      }
+
+      async function handleDismissRequest(req) {
+        if (!state.isSuperAdmin) return;
+        state.actionBusyId = `req-${req.uid}`;
+        render();
+        try {
+          await deleteDoc(doc(db, ACCESS_REQ_COL, req.uid));
+          notify(`Đã bỏ qua yêu cầu của ${req.email}.`, 'info');
+          await loadAllData(false, true);
+        } catch (err) {
+          notify(err && err.message ? err.message : 'Không xoá được yêu cầu.', 'warn');
         } finally {
           state.actionBusyId = '';
           render();
@@ -971,7 +1204,7 @@
                 : ADMINS_COL;
           await deleteDoc(doc(db, colName, target.id));
           notify(`Đã xoá ${target.label}.`, 'success');
-          await loadAllData();
+          await loadAllData(false, true);
         } catch (err) {
           notify(err && err.message ? err.message : 'Không xoá được dữ liệu.', 'warn');
         } finally {
@@ -1530,91 +1763,31 @@
                     el(
                       'div',
                       { className: 'flex flex-wrap gap-1.5 shrink-0' },
-                      !r.isLifetime &&
-                        el(
-                          'button',
-                          {
-                            type: 'button',
-                            disabled: busy,
-                            title: 'Trừ 7 ngày',
-                            onClick: () => adjustKeyDays(r, -7),
-                            className: 'px-2.5 py-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-[11px] text-red-300 cursor-pointer disabled:opacity-50',
-                          },
-                          '-7n'
-                        ),
-                      !r.isLifetime &&
-                        el(
-                          'button',
-                          {
-                            type: 'button',
-                            disabled: busy,
-                            title: 'Trừ 30 ngày',
-                            onClick: () => adjustKeyDays(r, -30),
-                            className: 'px-2.5 py-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-[11px] text-red-300 cursor-pointer disabled:opacity-50',
-                          },
-                          '-30n'
-                        ),
                       el(
                         'button',
                         {
                           type: 'button',
                           disabled: busy,
-                          title: 'Cộng 7 ngày',
-                          onClick: () => adjustKeyDays(r, 7),
-                          className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F4F3EF] cursor-pointer disabled:opacity-50',
+                          title: 'Cộng, trừ, đặt hạn mới hoặc chuyển vĩnh viễn (theo phút / giờ / ngày)',
+                          onClick: () => openTimeModal('key', r.key),
+                          className:
+                            'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5A93B]/35 bg-[#E5A93B]/10 hover:bg-[#E5A93B]/20 text-[11px] font-medium text-[#F6D58E] cursor-pointer disabled:opacity-50',
                         },
-                        '+7n'
+                        svgIcon(ICONS.clock, 'w-3.5 h-3.5'),
+                        'Thời gian'
                       ),
-                      el(
-                        'button',
-                        {
-                          type: 'button',
-                          disabled: busy,
-                          title: 'Cộng 30 ngày',
-                          onClick: () => adjustKeyDays(r, 30),
-                          className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F4F3EF] cursor-pointer disabled:opacity-50',
-                        },
-                        '+30n'
-                      ),
-                      !r.isLifetime &&
-                        el(
-                          'button',
-                          {
-                            type: 'button',
-                            disabled: busy,
-                            title: 'Nhập số ngày cộng (dương) hoặc trừ (âm)',
-                            onClick: () => promptKeyDays(r),
-                            className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F6D58E] cursor-pointer disabled:opacity-50',
-                          },
-                          '± Tuỳ chỉnh'
-                        ),
-                      !r.isLifetime &&
-                        el(
-                          'button',
-                          {
-                            type: 'button',
-                            disabled: busy,
-                            onClick: () =>
-                              mutateKey(
-                                r.key,
-                                { isLifetime: true, expiresAt: null, durationDays: 0 },
-                                `Đã nâng ${r.key} lên Vĩnh viễn.`
-                              ),
-                            className: 'px-2.5 py-1.5 rounded-lg border border-[#E5A93B]/30 bg-[#E5A93B]/10 hover:bg-[#E5A93B]/20 text-[11px] text-[#F6D58E] cursor-pointer disabled:opacity-50',
-                          },
-                          'Vĩnh viễn'
-                        ),
                       r.boundDevices.length > 0 &&
                         el(
                           'button',
                           {
                             type: 'button',
                             disabled: busy,
+                            title: 'Gỡ toàn bộ máy đã gắn để kích hoạt lại trên máy khác',
                             onClick: () =>
                               mutateKey(r.key, { boundDevices: [] }, `Đã đặt lại thiết bị cho ${r.key}.`),
                             className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#D4D4D8] cursor-pointer disabled:opacity-50',
                           },
-                          'Reset máy'
+                          'Gỡ thiết bị'
                         ),
                       el(
                         'button',
@@ -1785,21 +1958,13 @@
                         {
                           type: 'button',
                           disabled: busy,
-                          title: 'Trừ 1 giờ dùng thử (tối thiểu về thời điểm hiện tại)',
-                          onClick: () => adjustTrialHours(t, -1),
-                          className: 'px-2.5 py-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-[11px] text-red-300 cursor-pointer disabled:opacity-50',
+                          title: 'Cộng, trừ hoặc đặt hạn mới cho thời gian dùng thử (theo phút / giờ / ngày)',
+                          onClick: () => openTimeModal('trial', t.machineId),
+                          className:
+                            'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5A93B]/35 bg-[#E5A93B]/10 hover:bg-[#E5A93B]/20 text-[11px] font-medium text-[#F6D58E] cursor-pointer disabled:opacity-50',
                         },
-                        '-1 giờ'
-                      ),
-                      el(
-                        'button',
-                        {
-                          type: 'button',
-                          disabled: busy,
-                          onClick: () => adjustTrialHours(t, 1),
-                          className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#F4F3EF] cursor-pointer disabled:opacity-50',
-                        },
-                        '+1 giờ'
+                        svgIcon(ICONS.clock, 'w-3.5 h-3.5'),
+                        'Thời gian'
                       ),
                       el(
                         'button',
@@ -1869,6 +2034,75 @@
         );
       }
 
+      function renderAccessRequestsCard() {
+        const adminUids = new Set(state.admins.map((a) => a.uid));
+        const pending = state.requests.filter(
+          (r) => !adminUids.has(r.uid) && !SUPER_ADMIN_EMAILS.includes(r.email)
+        );
+        return el(
+          'div',
+          { className: 'rounded-2xl border border-[#E5A93B]/30 bg-[#151412] p-5 space-y-3' },
+          el('h2', {
+            className: 'text-sm font-semibold text-[#F6D58E]',
+            text: `Yêu cầu truy cập (${state.requestsUnavailable ? 0 : pending.length})`,
+          }),
+          state.requestsUnavailable
+            ? el('div', {
+                className: 'rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100',
+                text: 'Tính năng này cần Firestore Rules mới. Mở Firebase Console → Firestore Database → Rules, dán nội dung file firestore.rules mới nhất rồi bấm Publish. Sau đó người cần quyền đăng nhập một lần là sẽ hiện ở đây.',
+              })
+            : pending.length === 0
+              ? el('div', {
+                  className: 'text-xs leading-relaxed text-[#A1A1AA]',
+                  text: 'Chưa có ai chờ cấp quyền. Người cần quyền chỉ cần mở trang này và đăng nhập một lần (Google hoặc email/mật khẩu), họ sẽ xuất hiện ở đây để bạn bấm "Cấp quyền".',
+                })
+              : el(
+                  'div',
+                  { className: 'space-y-2' },
+                  pending.map((req) => {
+                    const busy = state.actionBusyId === `req-${req.uid}`;
+                    return el(
+                      'div',
+                      { className: 'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0B0B0C] px-3.5 py-2.5' },
+                      el(
+                        'div',
+                        { className: 'min-w-0' },
+                        el('div', { className: 'text-xs text-[#F4F3EF] truncate', text: req.email }),
+                        el('div', {
+                          className: 'text-[10px] font-mono text-[#71717A] truncate',
+                          text: `UID: ${req.uid} · đăng nhập lúc ${formatDateTime(req.lastLoginAtMs)}`,
+                        })
+                      ),
+                      el(
+                        'div',
+                        { className: 'flex items-center gap-1.5 shrink-0' },
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            disabled: busy,
+                            onClick: () => handleGrantRequest(req),
+                            className: 'px-3 py-1.5 rounded-lg bg-[#E5A93B] hover:bg-[#F0B84F] text-[11px] font-semibold text-[#0B0B0C] cursor-pointer disabled:opacity-50',
+                          },
+                          'Cấp quyền Admin'
+                        ),
+                        el(
+                          'button',
+                          {
+                            type: 'button',
+                            disabled: busy,
+                            onClick: () => handleDismissRequest(req),
+                            className: 'px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#A1A1AA] cursor-pointer disabled:opacity-50',
+                          },
+                          'Bỏ qua'
+                        )
+                      )
+                    );
+                  })
+                )
+        );
+      }
+
       function renderAdminsTab() {
         return el(
           'div',
@@ -1890,6 +2124,7 @@
               )
             )
           ),
+          state.isSuperAdmin && renderAccessRequestsCard(),
           state.isSuperAdmin
             ? el(
                 'form',
@@ -1991,6 +2226,59 @@
                 )
               )
             : null,
+          state.isSuperAdmin &&
+            state.adminNotice &&
+            el(
+              'div',
+              { className: 'rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-2.5 text-xs text-amber-100' },
+              el('div', {
+                className: 'font-semibold',
+                text: `${state.adminNotice.email} đã có tài khoản (có thể từng đăng nhập bằng Google) nên không tạo mới được.`,
+              }),
+              el('p', {
+                className: 'leading-relaxed text-amber-100/90',
+                text: 'Cách cấp quyền: (1) Bảo họ mở trang admin này và đăng nhập một lần bằng cách họ vẫn dùng (Google hoặc mật khẩu cũ). Họ sẽ hiện ở khung "Yêu cầu truy cập" phía trên để bạn bấm "Cấp quyền Admin". (2) Hoặc lấy UID của họ rồi dùng chế độ "Thêm bằng UID có sẵn". (3) Nếu họ chỉ dùng Google mà muốn có mật khẩu, gửi email đặt lại mật khẩu rồi họ tự đặt.',
+              }),
+              el(
+                'div',
+                { className: 'flex flex-wrap gap-2' },
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: () => handleSendAdminReset(state.adminNotice.email),
+                    className: 'px-3 py-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-[11px] text-amber-50 cursor-pointer',
+                  },
+                  'Gửi email đặt lại mật khẩu'
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: () => {
+                      state.adminForm.mode = 'uid';
+                      state.adminForm.email = state.adminNotice.email;
+                      state.adminNotice = null;
+                      render();
+                    },
+                    className: 'px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-[#F4F3EF] cursor-pointer',
+                  },
+                  'Chuyển sang thêm bằng UID'
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    onClick: () => {
+                      state.adminNotice = null;
+                      render();
+                    },
+                    className: 'px-3 py-1.5 rounded-lg text-[11px] text-amber-200/80 hover:text-amber-50 cursor-pointer',
+                  },
+                  'Đóng'
+                )
+              )
+            ),
           el(
             'div',
             { className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-5 space-y-3' },
@@ -2040,6 +2328,197 @@
                     )
                   )
                 )
+          )
+        );
+      }
+
+      function renderTimeModal() {
+        const tm = state.timeModal;
+        if (!tm) return null;
+        const rec = getTimeModalRecord();
+        if (!rec) {
+          state.timeModal = null;
+          return null;
+        }
+        const isKey = tm.kind === 'key';
+        const isLifetime = isKey && Boolean(rec.isLifetime);
+        const modes = isLifetime
+          ? [['set', 'Đặt thời hạn']]
+          : isKey
+            ? [
+                ['add', 'Cộng thêm'],
+                ['sub', 'Trừ bớt'],
+                ['set', 'Đặt hạn mới'],
+                ['lifetime', 'Vĩnh viễn'],
+              ]
+            : [
+                ['add', 'Cộng thêm'],
+                ['sub', 'Trừ bớt'],
+                ['set', 'Đặt hạn mới'],
+              ];
+        const hints = {
+          add: 'Cộng vào hạn hiện tại (nếu đã hết hạn thì tính từ bây giờ).',
+          sub: 'Trừ khỏi hạn hiện tại, không lùi quá thời điểm hiện tại.',
+          set: 'Đặt hạn mới tính từ bây giờ, bỏ qua hạn cũ.',
+          lifetime: 'Chuyển key sang không giới hạn thời gian.',
+        };
+        const preview = buildTimePreview(rec, tm);
+        const needsAmount = tm.mode !== 'lifetime';
+
+        const modeBtn = ([mode, label]) => {
+          const active = tm.mode === mode;
+          const activeCls =
+            mode === 'sub'
+              ? 'bg-red-500/85 text-white'
+              : 'bg-[#E5A93B] text-[#0B0B0C]';
+          return el(
+            'button',
+            {
+              type: 'button',
+              onClick: () => {
+                tm.mode = mode;
+                render();
+              },
+              className: `px-3 py-1.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                active ? activeCls : 'text-[#A1A1AA] hover:text-[#F4F3EF]'
+              }`,
+            },
+            label
+          );
+        };
+
+        return el(
+          'div',
+          {
+            className: 'fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4',
+            onClick: (e) => {
+              if (e.target === e.currentTarget) closeTimeModal();
+            },
+          },
+          el(
+            'form',
+            {
+              onSubmit: applyTimeModal,
+              className: 'w-full max-w-md rounded-2xl border border-white/15 bg-[#131316] p-5 space-y-4 shadow-2xl',
+            },
+            el(
+              'div',
+              { className: 'space-y-1' },
+              el('h3', {
+                className: 'text-sm font-semibold text-[#F4F3EF]',
+                text: isKey ? 'Điều chỉnh thời hạn License Key' : 'Điều chỉnh thời gian dùng thử',
+              }),
+              el('div', { className: 'text-xs font-mono text-[#F6D58E] break-all', text: isKey ? rec.key : rec.machineId })
+            ),
+            isLifetime &&
+              el('p', {
+                className: 'text-[11px] leading-relaxed text-[#A1A1AA]',
+                text: 'Key đang Vĩnh viễn. Chọn một thời hạn để chuyển sang có thời hạn (tính từ bây giờ).',
+              }),
+            el(
+              'div',
+              { className: 'inline-flex flex-wrap p-0.5 rounded-lg bg-[#0B0B0C] border border-white/10 gap-0.5' },
+              modes.map(modeBtn)
+            ),
+            el('p', { className: 'text-[11px] text-[#71717A]', text: hints[tm.mode] }),
+            needsAmount &&
+              el(
+                'div',
+                { className: 'space-y-2.5' },
+                el(
+                  'div',
+                  { className: 'flex gap-2' },
+                  el('input', {
+                    type: 'number',
+                    min: '0',
+                    step: 'any',
+                    'data-focus-key': 'time-amount',
+                    value: tm.amount,
+                    placeholder: 'Số lượng',
+                    onInput: (e) => {
+                      tm.amount = e.target.value;
+                      updateTimePreview();
+                    },
+                    className:
+                      'w-28 rounded-xl border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-sm text-[#F4F3EF] focus:outline-none focus:border-[#E5A93B]/60',
+                  }),
+                  el(
+                    'div',
+                    { className: 'inline-flex p-0.5 rounded-lg bg-[#0B0B0C] border border-white/10 gap-0.5' },
+                    ['minute', 'hour', 'day'].map((unit) =>
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          onClick: () => {
+                            tm.unit = unit;
+                            render();
+                          },
+                          className: `px-3 py-1.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                            tm.unit === unit
+                              ? 'bg-white/15 text-[#F4F3EF]'
+                              : 'text-[#A1A1AA] hover:text-[#F4F3EF]'
+                          }`,
+                        },
+                        UNIT_LABEL[unit]
+                      )
+                    )
+                  )
+                ),
+                el(
+                  'div',
+                  { className: 'flex flex-wrap gap-1.5' },
+                  TIME_PRESETS.map(([label, amount, unit]) =>
+                    el(
+                      'button',
+                      {
+                        type: 'button',
+                        onClick: () => {
+                          tm.amount = String(amount);
+                          tm.unit = unit;
+                          render();
+                        },
+                        className:
+                          'px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-[#D4D4D8] cursor-pointer',
+                      },
+                      label
+                    )
+                  )
+                )
+              ),
+            el('div', {
+              id: 'time-preview',
+              className: `whitespace-pre-line rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                preview.ok ? 'border-white/10 bg-[#0B0B0C] text-[#D4D4D8]' : 'border-red-500/35 bg-red-500/10 text-red-200'
+              }`,
+              text: preview.text,
+            }),
+            el(
+              'div',
+              { className: 'flex justify-end gap-2' },
+              el(
+                'button',
+                {
+                  type: 'button',
+                  onClick: closeTimeModal,
+                  className: 'px-3.5 py-2 rounded-xl border border-white/10 text-xs text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
+                },
+                'Huỷ'
+              ),
+              el(
+                'button',
+                {
+                  id: 'time-submit',
+                  type: 'submit',
+                  disabled: !preview.ok,
+                  className:
+                    tm.mode === 'sub'
+                      ? 'px-4 py-2 rounded-xl bg-red-500 hover:bg-red-400 text-white font-semibold text-xs cursor-pointer disabled:opacity-50'
+                      : 'px-4 py-2 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-xs cursor-pointer disabled:opacity-50',
+                },
+                tm.mode === 'sub' ? 'Trừ thời gian' : tm.mode === 'lifetime' ? 'Chuyển vĩnh viễn' : tm.mode === 'set' ? 'Đặt hạn mới' : 'Cộng thời gian'
+              )
+            )
           )
         );
       }
@@ -2141,6 +2620,12 @@
               el(
                 'div',
                 { className: 'flex items-center gap-2' },
+                state.lastLoadedAt &&
+                  el('span', {
+                    className: 'hidden md:inline text-[11px] text-[#71717A] mr-1',
+                    title: 'Dữ liệu tự động làm mới mỗi 30 giây khi bạn không đang nhập liệu',
+                    text: `${state.loadingData ? 'Đang cập nhật…' : 'Cập nhật'} ${new Date(state.lastLoadedAt).toLocaleTimeString('vi-VN')} · tự làm mới 30s`,
+                  }),
                 el(
                   'button',
                   {
@@ -2210,7 +2695,8 @@
                 ? renderTrialsTab()
                 : renderAdminsTab()
           ),
-          renderConfirmModal()
+          renderConfirmModal(),
+          renderTimeModal()
         );
       }
 
@@ -2324,6 +2810,7 @@
           resetIdleTimer();
           render();
           if (role.isAdmin) await loadAllData();
+          else void recordAccessRequest(fbUser);
         } else {
           if (idleTimer) clearTimeout(idleTimer);
           state.isAdmin = false;
@@ -2332,6 +2819,30 @@
           render();
         }
       });
+
+      // Auto refresh: silently reload data every 30s while an Admin is signed in.
+      // Skipped while the user is typing, a dialog is open, or the tab is hidden,
+      // so a refresh never wipes what is being edited.
+      const AUTO_REFRESH_MS = 30 * 1000;
+      function isUserBusyEditing() {
+        const a = document.activeElement;
+        const tag = a && a.tagName ? a.tagName.toUpperCase() : '';
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      }
+      function autoRefreshTick(force = false) {
+        if (!state.user || !state.isAdmin) return;
+        if (document.hidden) return;
+        if (state.loadingData || state.actionBusyId) return;
+        if (state.timeModal || state.confirmDelete) return;
+        if (!force && isUserBusyEditing()) return;
+        if (force && Date.now() - (state.lastLoadedAt || 0) < 10 * 1000) return;
+        void loadAllData(false, true);
+      }
+      setInterval(() => autoRefreshTick(false), AUTO_REFRESH_MS);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) autoRefreshTick(true);
+      });
+      window.addEventListener('focus', () => autoRefreshTick(true));
 
       startTicker();
       render();
