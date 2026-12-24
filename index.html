@@ -136,6 +136,8 @@
         trialSearch: '',
         trialFilter: 'all', // 'all' | 'active' | 'expired' | 'blocked'
         showCreateForm: false,
+        showAdvanced: false,
+        createdKeys: null,
         creating: false,
         actionBusyId: '',
         form: {
@@ -692,6 +694,7 @@
       }
 
       async function handleSignOut() {
+        state.createdKeys = null;
         await signOut(auth);
         state.user = null;
         state.isAdmin = false;
@@ -704,24 +707,7 @@
         render();
       }
 
-      async function handleCreateKeys(e) {
-        e.preventDefault();
-        if (!state.user || state.creating) return;
-        const f = state.form;
-        const label = String(f.label || '').trim().slice(0, 120);
-        const maxDevices = Math.min(20, Math.max(1, Math.round(Number(f.maxDevices) || 1)));
-        const customKey = normalizeKey(f.customKey);
-        const prebound = normalizeMachineId(f.preboundMachineId);
-
-        if (prebound && !MACHINE_REGEX.test(prebound)) {
-          notify('Mã CPU/máy gắn sẵn không hợp lệ (8–64 ký tự A-Z, 0-9, -, _).', 'warn');
-          return;
-        }
-        if (customKey && !KEY_REGEX.test(customKey)) {
-          notify('Mã key tuỳ chỉnh không hợp lệ (6–40 ký tự A-Z, 0-9, -, _).', 'warn');
-          return;
-        }
-
+      function resolveDuration(f) {
         let isLifetime = false;
         let durationMs = 0;
         let durationDays = 30;
@@ -751,6 +737,174 @@
           durationDays = Math.min(36500, Math.max(1, Math.round(Number(f.durationDays) || 30)));
           durationMs = durationDays * 86400 * 1000;
         }
+        return { isLifetime, durationMs, durationDays };
+      }
+
+      function durationText(f) {
+        const { isLifetime, durationMs, durationDays } = resolveDuration(f);
+        if (isLifetime) return 'Vĩnh viễn';
+        if (f.preset === '1h' || f.preset === 'custom_h') return `${durationMs / 3600000} giờ`;
+        return `${durationDays} ngày`;
+      }
+
+      function createSummary(f) {
+        const { isLifetime, durationMs } = resolveDuration(f);
+        const custom = normalizeKey(f.customKey);
+        const qty = custom ? 1 : Math.min(20, Math.max(1, Math.round(Number(f.quantity) || 1)));
+        const devices = Math.min(20, Math.max(1, Math.round(Number(f.maxDevices) || 1)));
+        const label = String(f.label || '').trim();
+        const until = isLifetime ? '' : ` (hết hạn ${formatDateTime(Date.now() + durationMs)}, tính từ lúc tạo)`;
+        return `Sẽ tạo ${qty} key · ${durationText(f)}${until} · mỗi key dùng ${devices} máy · ${label ? `khách: ${label}` : 'chưa ghi tên khách'}`;
+      }
+
+      function customerMessage(c) {
+        return `Key kích hoạt Anti AI Photo:\n${c.keys.join('\n')}\nThời hạn: ${c.duration}\nSố máy dùng mỗi key: ${c.maxDevices}`;
+      }
+
+      function renderCreatedCard() {
+        const c = state.createdKeys;
+        const btn = 'px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer';
+        return el(
+          'div',
+          { className: 'rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 sm:p-5 space-y-3' },
+          el('div', { className: 'text-sm font-semibold text-emerald-300', text: `Đã tạo ${c.keys.length} key · ${c.duration}${c.label ? ` · ${c.label}` : ''}` }),
+          el('div', { className: 'space-y-1 max-h-48 overflow-y-auto' },
+            c.keys.map((k) => el('code', { className: 'block text-base font-mono font-semibold text-[#F4F3EF] select-all', text: k }))
+          ),
+          el('div', { className: 'flex flex-wrap gap-2' },
+            el('button', { type: 'button', onClick: () => copyText(c.keys.join('\n'), 'key'), className: `${btn} border-[#E5A93B]/40 bg-[#E5A93B]/15 text-[#F6D58E]` }, 'Sao chép key'),
+            el('button', { type: 'button', onClick: () => copyText(customerMessage(c), 'tin nhắn gửi khách'), className: `${btn} border-white/15 bg-white/[0.05] text-[#F4F3EF]` }, 'Sao chép tin nhắn gửi khách'),
+            el('button', { type: 'button', onClick: () => { state.createdKeys = null; render(); }, className: `${btn} border-transparent text-[#A1A1AA]` }, 'Đóng')
+          )
+        );
+      }
+
+      function renderCreateForm() {
+        const f = state.form;
+        const input = 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2.5 text-xs text-[#F4F3EF] focus:outline-none focus:border-[#E5A93B]/60';
+        const summary = el('p', { className: 'text-xs text-[#F4F3EF] leading-relaxed flex-1 min-w-[220px]', text: createSummary(f) });
+        const set = (key) => (e) => {
+          f[key] = e.target.value;
+          summary.textContent = createSummary(f);
+        };
+        const field = (label, props) =>
+          el('label', { className: 'block space-y-1 text-xs' },
+            el('span', { className: 'text-[#A1A1AA]', text: label }),
+            el('input', { type: 'text', className: input, ...props })
+          );
+        const step = (n, title, ...body) =>
+          el('div', { className: 'flex gap-3' },
+            el('span', { className: 'w-6 h-6 shrink-0 rounded-full bg-[#E5A93B]/20 text-[#F6D58E] text-[11px] font-semibold flex items-center justify-center', text: String(n) }),
+            el('div', { className: 'flex-1 min-w-0 space-y-2' },
+              el('div', { className: 'text-xs font-semibold text-[#F4F3EF] leading-6', text: title }),
+              ...body
+            )
+          );
+        const chip = (label, active, onClick) =>
+          el('button', {
+            type: 'button',
+            'aria-pressed': active ? 'true' : 'false',
+            onClick,
+            className: `px-3.5 py-2 rounded-lg border text-xs font-medium cursor-pointer ${
+              active ? 'bg-[#E5A93B] border-[#E5A93B] text-[#0B0B0C]' : 'bg-[#0B0B0C] border-white/10 text-[#D4D4D8] hover:border-white/30'
+            }`,
+          }, label);
+        const pick = (preset) => () => {
+          f.preset = preset;
+          render();
+        };
+        const isCustom = f.preset === 'custom_h' || f.preset === 'custom_d';
+        const unit = f.preset === 'custom_h' ? 'durationHours' : 'durationDays';
+        const hasAdvanced = state.showAdvanced || f.customKey || f.preboundMachineId;
+
+        return el(
+          'form',
+          { onSubmit: handleCreateKeys, className: 'rounded-2xl border border-[#E5A93B]/30 bg-[#151412] p-4 sm:p-5 space-y-5' },
+          el('h2', { className: 'text-sm font-semibold text-[#F6D58E]', text: 'Tạo License Key mới' }),
+          step(1, 'Khách hàng là ai?',
+            field('Tên / số điện thoại (để sau này tìm lại)', { value: f.label, onInput: set('label'), placeholder: 'VD: Studio ABC — 09xx' })
+          ),
+          step(2, 'Dùng trong bao lâu?',
+            el('div', { className: 'flex flex-wrap gap-2' },
+              [['1h', '1 giờ'], ['7d', '7 ngày'], ['30d', '30 ngày'], ['90d', '90 ngày'], ['365d', '1 năm'], ['lifetime', 'Vĩnh viễn']]
+                .map(([value, label]) => chip(label, f.preset === value, pick(value))),
+              chip('Số khác…', isCustom, pick('custom_d'))
+            ),
+            isCustom &&
+              el('div', { className: 'flex gap-2 max-w-xs' },
+                el('input', { type: 'number', min: 1, value: f[unit], onInput: set(unit), className: input }),
+                el('select', { value: f.preset, onChange: (e) => pick(e.target.value)(), className: input },
+                  el('option', { value: 'custom_d', text: 'Ngày', selected: f.preset === 'custom_d' }),
+                  el('option', { value: 'custom_h', text: 'Giờ', selected: f.preset === 'custom_h' })
+                )
+              )
+          ),
+          step(3, 'Mấy máy, mấy key?',
+            el('div', { className: 'grid grid-cols-2 gap-3 max-w-md' },
+              field('Mỗi key dùng trên mấy máy', { type: 'number', min: 1, max: 20, value: f.maxDevices, onInput: set('maxDevices') }),
+              field(f.customKey ? 'Số key (tự đặt mã thì chỉ 1)' : 'Cần tạo mấy key', {
+                type: 'number', min: 1, max: 20, value: f.customKey ? 1 : f.quantity, disabled: Boolean(f.customKey), onInput: set('quantity'),
+              })
+            )
+          ),
+          el('div', { className: 'space-y-3' },
+            el('button', {
+              type: 'button',
+              onClick: () => {
+                state.showAdvanced = !hasAdvanced;
+                if (!state.showAdvanced) {
+                  f.customKey = '';
+                  f.preboundMachineId = '';
+                }
+                render();
+              },
+              className: 'text-[11px] text-[#A1A1AA] underline cursor-pointer',
+            }, hasAdvanced ? 'Bỏ tuỳ chọn nâng cao' : 'Tuỳ chọn nâng cao (tự đặt mã, gắn sẵn máy)'),
+            hasAdvanced &&
+              el('div', { className: 'grid grid-cols-1 sm:grid-cols-3 gap-3' },
+                field('Chữ đầu của key', { value: f.prefix, onInput: set('prefix'), placeholder: 'AAP' }),
+                field('Tự đặt mã key', {
+                  value: f.customKey, onInput: set('customKey'), placeholder: 'VD: VIP-CHINH-2026',
+                  onChange: () => render(),
+                }),
+                field('Gắn sẵn mã CPU máy', { value: f.preboundMachineId, onInput: set('preboundMachineId'), placeholder: 'CPU-XXXX-XXXX-XXXX-XXXX' })
+              )
+          ),
+          el('div', { className: 'flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-[#0B0B0C] p-3' },
+            summary,
+            el('button', {
+              type: 'button',
+              onClick: () => { state.showCreateForm = false; render(); },
+              className: 'px-3.5 py-2 rounded-xl border border-white/10 text-xs text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
+            }, 'Huỷ'),
+            el('button', {
+              type: 'submit',
+              disabled: state.creating,
+              className: 'px-5 py-2.5 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-xs cursor-pointer disabled:opacity-60',
+            }, state.creating ? 'Đang tạo...' : 'Tạo key')
+          )
+        );
+      }
+
+      async function handleCreateKeys(e) {
+        e.preventDefault();
+        if (!state.user || state.creating) return;
+        const f = state.form;
+        const label = String(f.label || '').trim().slice(0, 120);
+        const maxDevices = Math.min(20, Math.max(1, Math.round(Number(f.maxDevices) || 1)));
+        const customKey = normalizeKey(f.customKey);
+        const prebound = normalizeMachineId(f.preboundMachineId);
+
+        if (prebound && !MACHINE_REGEX.test(prebound)) {
+          notify('Mã CPU/máy gắn sẵn không hợp lệ (8–64 ký tự A-Z, 0-9, -, _).', 'warn');
+          return;
+        }
+        if (customKey && !KEY_REGEX.test(customKey)) {
+          notify('Mã key tuỳ chỉnh không hợp lệ (6–40 ký tự A-Z, 0-9, -, _).', 'warn');
+          return;
+        }
+
+        const { isLifetime, durationMs, durationDays } = resolveDuration(f);
 
         const qty = customKey ? 1 : Math.min(20, Math.max(1, Math.round(Number(f.quantity) || 1)));
         const boundDevices = prebound ? [prebound] : [];
@@ -793,12 +947,8 @@
             });
             created.push(keyCode);
           }
-          notify(
-            created.length === 1
-              ? `Đã tạo key ${created[0]}!`
-              : `Đã tạo thành công ${created.length} key!`,
-            'success'
-          );
+          notify(created.length === 1 ? `Đã tạo key ${created[0]}!` : `Đã tạo thành công ${created.length} key!`, 'success');
+          state.createdKeys = { keys: created, label, duration: durationText(f), maxDevices };
           if (created.length === 1) {
             void copyText(created[0], 'License Key mới');
           }
@@ -1400,6 +1550,17 @@
         );
       }
 
+      function filterCard(card, filter) {
+        const active = state.keyFilter === filter;
+        return el('button', {
+          type: 'button',
+          title: 'Bấm để lọc danh sách',
+          'aria-pressed': active ? 'true' : 'false',
+          onClick: () => { state.keyFilter = filter; render(); },
+          className: `text-left rounded-2xl cursor-pointer ${active ? 'ring-2 ring-[#E5A93B]/70' : ''}`,
+        }, card);
+      }
+
       function renderKeysTab() {
         const counts = { total: state.licenses.length, active: 0, expiring: 0, expired: 0, revoked: 0 };
         for (const r of state.licenses) counts[getKeyHealth(r)]++;
@@ -1426,19 +1587,20 @@
           );
         });
 
-        const f = state.form;
-
         return el(
           'div',
           { className: 'space-y-5' },
+          state.showCreateForm && renderCreateForm(),
+          state.createdKeys && renderCreatedCard(),
+
           // Stats
           el(
             'div',
             { className: 'grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4' },
-            renderStatCard('Tổng số Key', counts.total),
-            renderStatCard('Đang hoạt động', counts.active + counts.expiring, 'green'),
-            renderStatCard('Hết hạn', counts.expired, 'amber'),
-            renderStatCard('Đã khoá', counts.revoked, 'red')
+            filterCard(renderStatCard('Tổng số Key', counts.total), 'all'),
+            filterCard(renderStatCard('Đang hoạt động', counts.active + counts.expiring, 'green'), 'active'),
+            filterCard(renderStatCard('Hết hạn', counts.expired, 'amber'), 'expired'),
+            filterCard(renderStatCard('Đã khoá', counts.revoked, 'red'), 'revoked')
           ),
 
           // Toolbar
@@ -1471,11 +1633,11 @@
                   className:
                     'min-w-[170px] rounded-xl border border-white/10 bg-[#131316] px-3 py-2.5 text-xs text-[#F4F3EF] focus:outline-none focus:border-[#E5A93B]/60',
                 },
-                el('option', { value: 'all', text: 'Tất cả trạng thái' }),
-                el('option', { value: 'active', text: 'Hoạt động' }),
-                el('option', { value: 'expiring', text: 'Sắp hết hạn (≤7 ngày)' }),
-                el('option', { value: 'expired', text: 'Đã hết hạn' }),
-                el('option', { value: 'revoked', text: 'Đã khoá' })
+                el('option', { value: 'all', text: 'Tất cả trạng thái', selected: state.keyFilter === 'all' }),
+                el('option', { value: 'active', text: 'Hoạt động', selected: state.keyFilter === 'active' }),
+                el('option', { value: 'expiring', text: 'Sắp hết hạn (≤7 ngày)', selected: state.keyFilter === 'expiring' }),
+                el('option', { value: 'expired', text: 'Đã hết hạn', selected: state.keyFilter === 'expired' }),
+                el('option', { value: 'revoked', text: 'Đã khoá', selected: state.keyFilter === 'revoked' })
               )
             ),
             el(
@@ -1484,6 +1646,7 @@
                 type: 'button',
                 onClick: () => {
                   state.showCreateForm = !state.showCreateForm;
+                  state.createdKeys = null;
                   render();
                 },
                 className:
@@ -1493,191 +1656,6 @@
               state.showCreateForm ? 'Đóng khung tạo key' : 'Tạo License Key mới'
             )
           ),
-
-          // Create Key Form
-          state.showCreateForm &&
-            el(
-              'form',
-              {
-                onSubmit: handleCreateKeys,
-                className: 'rounded-2xl border border-[#E5A93B]/30 bg-[#151412] p-5 space-y-4',
-              },
-              el('h2', { className: 'text-sm font-semibold text-[#F6D58E]', text: 'Tạo License Key mới' }),
-              el(
-                'div',
-                { className: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3' },
-                el(
-                  'label',
-                  { className: 'block space-y-1 text-xs' },
-                  el('span', { className: 'text-[#A1A1AA]', text: 'Tiền tố (Prefix)' }),
-                  el('input', {
-                    type: 'text',
-                    value: f.prefix,
-                    onInput: (e) => {
-                      f.prefix = e.target.value;
-                    },
-                    placeholder: 'AAP',
-                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
-                  })
-                ),
-                el(
-                  'label',
-                  { className: 'block space-y-1 text-xs' },
-                  el('span', { className: 'text-[#A1A1AA]', text: 'Key tuỳ chỉnh (tuỳ chọn)' }),
-                  el('input', {
-                    type: 'text',
-                    value: f.customKey,
-                    onInput: (e) => {
-                      f.customKey = e.target.value;
-                    },
-                    placeholder: 'VD: VIP-CHINH-2026',
-                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
-                  })
-                ),
-                el(
-                  'label',
-                  { className: 'block space-y-1 text-xs' },
-                  el('span', { className: 'text-[#A1A1AA]', text: 'Số lượng (1–20)' }),
-                  el('input', {
-                    type: 'number',
-                    min: 1,
-                    max: 20,
-                    value: f.quantity,
-                    onInput: (e) => {
-                      f.quantity = e.target.value;
-                    },
-                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
-                  })
-                ),
-                el(
-                  'label',
-                  { className: 'block space-y-1 text-xs' },
-                  el('span', { className: 'text-[#A1A1AA]', text: 'Số máy tối đa' }),
-                  el('input', {
-                    type: 'number',
-                    min: 1,
-                    max: 20,
-                    value: f.maxDevices,
-                    onInput: (e) => {
-                      f.maxDevices = e.target.value;
-                    },
-                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
-                  })
-                )
-              ),
-              el(
-                'div',
-                { className: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3' },
-                el(
-                  'label',
-                  { className: 'block space-y-1 text-xs' },
-                  el('span', { className: 'text-[#A1A1AA]', text: 'Thời hạn' }),
-                  el(
-                    'select',
-                    {
-                      value: f.preset,
-                      onChange: (e) => {
-                        f.preset = e.target.value;
-                        render();
-                      },
-                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
-                    },
-                    el('option', { value: '1h', text: '1 giờ' }),
-                    el('option', { value: '7d', text: '7 ngày' }),
-                    el('option', { value: '30d', text: '30 ngày' }),
-                    el('option', { value: '90d', text: '90 ngày' }),
-                    el('option', { value: '365d', text: '365 ngày (1 năm)' }),
-                    el('option', { value: 'lifetime', text: 'Vĩnh viễn' }),
-                    el('option', { value: 'custom_h', text: 'Tuỳ chỉnh theo giờ' }),
-                    el('option', { value: 'custom_d', text: 'Tuỳ chỉnh theo ngày' })
-                  )
-                ),
-                f.preset === 'custom_h' &&
-                  el(
-                    'label',
-                    { className: 'block space-y-1 text-xs' },
-                    el('span', { className: 'text-[#A1A1AA]', text: 'Số giờ' }),
-                    el('input', {
-                      type: 'number',
-                      min: 1,
-                      value: f.durationHours,
-                      onInput: (e) => {
-                        f.durationHours = e.target.value;
-                      },
-                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
-                    })
-                  ),
-                f.preset === 'custom_d' &&
-                  el(
-                    'label',
-                    { className: 'block space-y-1 text-xs' },
-                    el('span', { className: 'text-[#A1A1AA]', text: 'Số ngày' }),
-                    el('input', {
-                      type: 'number',
-                      min: 1,
-                      value: f.durationDays,
-                      onInput: (e) => {
-                        f.durationDays = e.target.value;
-                      },
-                      className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
-                    })
-                  ),
-                el(
-                  'label',
-                  { className: 'block space-y-1 text-xs' },
-                  el('span', { className: 'text-[#A1A1AA]', text: 'Ghi chú / Tên khách hàng' }),
-                  el('input', {
-                    type: 'text',
-                    value: f.label,
-                    onInput: (e) => {
-                      f.label = e.target.value;
-                    },
-                    placeholder: 'VD: Studio ABC — SĐT 09xx',
-                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 text-xs text-[#F4F3EF]',
-                  })
-                ),
-                el(
-                  'label',
-                  { className: 'block space-y-1 text-xs' },
-                  el('span', { className: 'text-[#A1A1AA]', text: 'Gắn sẵn mã CPU máy (tuỳ chọn)' }),
-                  el('input', {
-                    type: 'text',
-                    value: f.preboundMachineId,
-                    onInput: (e) => {
-                      f.preboundMachineId = e.target.value;
-                    },
-                    placeholder: 'CPU-XXXX-XXXX-XXXX-XXXX',
-                    className: 'w-full rounded-lg border border-white/10 bg-[#0B0B0C] px-3 py-2 font-mono text-xs text-[#F4F3EF]',
-                  })
-                )
-              ),
-              el(
-                'div',
-                { className: 'flex justify-end gap-2' },
-                el(
-                  'button',
-                  {
-                    type: 'button',
-                    onClick: () => {
-                      state.showCreateForm = false;
-                      render();
-                    },
-                    className: 'px-3.5 py-2 rounded-xl border border-white/10 text-xs text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
-                  },
-                  'Huỷ'
-                ),
-                el(
-                  'button',
-                  {
-                    type: 'submit',
-                    disabled: state.creating,
-                    className:
-                      'px-4 py-2 rounded-xl bg-[#E5A93B] hover:bg-[#F0B84F] text-[#0B0B0C] font-semibold text-xs cursor-pointer disabled:opacity-60',
-                  },
-                  state.creating ? 'Đang tạo...' : 'Xác nhận tạo Key'
-                )
-              )
-            ),
 
           // Key List
           filtered.length === 0
