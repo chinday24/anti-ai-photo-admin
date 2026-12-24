@@ -52,6 +52,9 @@
       }
       /* ---- Phones ---- */
       @media (max-width: 640px) {
+        /* long names, emails and keys wrap instead of pushing the screen sideways */
+        #app div, #app code, #app p, #app span, .adm-overlay { overflow-wrap: anywhere; }
+        #app button > span { overflow-wrap: break-word; }
         /* 16px stops iPhone from zooming in when a field is tapped */
         input, select, textarea { font-size: 16px !important; }
         #app button { min-height: 40px; }
@@ -73,13 +76,13 @@
         .adm-actions button { justify-content: center; font-size: 12px; gap: 4px; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
         /* dialogs slide up from the bottom and can scroll */
         .adm-overlay { align-items: flex-end !important; padding: 0 !important; }
-        .adm-overlay > * { max-width: 100% !important; max-height: 90vh; overflow-y: auto; border-radius: 16px 16px 0 0 !important; padding-bottom: calc(20px + env(safe-area-inset-bottom)) !important; }
+        .adm-overlay > * { width: 100%; max-width: 100% !important; max-height: 90vh; max-height: 90dvh; overflow-y: auto; border-radius: 16px 16px 0 0 !important; padding-bottom: calc(20px + env(safe-area-inset-bottom)) !important; }
       }
     </style>
   </head>
   <body class="min-h-screen bg-[#0B0B0C] text-[#F4F3EF] antialiased selection:bg-[#E5A93B]/30 selection:text-[#F4F3EF]">
     <div id="app" class="min-h-screen flex flex-col"></div>
-    <div id="toast-root" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none"></div>
+    <div id="toast-root" class="fixed inset-x-0 bottom-5 flex justify-center px-3 pointer-events-none" style="z-index:60;margin-bottom:env(safe-area-inset-bottom)"></div>
 
     <script type="module">
       import { getApp, initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
@@ -281,12 +284,69 @@
         }, 3400);
       }
 
-      async function copyText(text, label = 'mã') {
+      // Older iPhones and in-app browsers (Zalo, Messenger) may block the Clipboard API
+      function legacyCopy(value) {
+        const box = document.createElement('textarea');
+        box.value = value;
+        box.setAttribute('readonly', '');
+        box.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+        document.body.appendChild(box);
+        box.focus();
+        box.select();
+        box.setSelectionRange(0, value.length);
+        let ok = false;
         try {
-          await navigator.clipboard.writeText(String(text));
-          notify(`Đã sao chép ${label}: ${text}`, 'success');
+          ok = document.execCommand('copy');
         } catch {
-          notify('Không sao chép tự động được, hãy bôi đen để copy thủ công.', 'warn');
+          ok = false;
+        }
+        box.remove();
+        return ok;
+      }
+
+      // Last resort: show the text so it can be long-pressed and copied by hand
+      function showManualCopy(value) {
+        document.getElementById('manual-copy')?.remove();
+        const box = el('textarea', {
+          readonly: 'readonly',
+          rows: Math.min(8, value.split('\n').length + 1),
+          className: 'w-full rounded-lg border border-white/15 bg-[#0B0B0C] p-3 font-mono text-[#F4F3EF]',
+        });
+        box.value = value;
+        const sheet = el(
+          'div',
+          { id: 'manual-copy', className: 'adm-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4' },
+          el(
+            'div',
+            { className: 'w-full max-w-md rounded-2xl border border-white/10 bg-[#131316] p-5 space-y-3' },
+            el('div', { className: 'text-sm text-[#F4F3EF]', text: 'Nhấn giữ vào ô dưới rồi chọn "Sao chép".' }),
+            box,
+            el('button', {
+              type: 'button',
+              onClick: () => document.getElementById('manual-copy')?.remove(),
+              className: 'w-full py-3 rounded-xl bg-[#E5A93B] text-[#0B0B0C] text-sm font-semibold cursor-pointer',
+            }, 'Đóng')
+          )
+        );
+        document.body.appendChild(sheet);
+        box.focus();
+        box.select();
+      }
+
+      async function copyText(text, label = 'mã', { silent = false } = {}) {
+        const value = String(text);
+        let ok = false;
+        try {
+          await navigator.clipboard.writeText(value);
+          ok = true;
+        } catch {
+          ok = legacyCopy(value);
+        }
+        if (ok) {
+          const short = value.length <= 48 && !value.includes('\n') ? `: ${value}` : '';
+          notify(`Đã sao chép ${label}${short}`, 'success');
+        } else if (!silent) {
+          showManualCopy(value);
         }
       }
 
@@ -707,6 +767,8 @@
           if (code === 'auth/unauthorized-domain') {
             const host = window.location.hostname || window.location.origin;
             state.authError = `Tên miền "${host}" chưa được thêm vào Authorized domains của Firebase Authentication. Hãy vào Firebase Console → Authentication → Settings → Authorized domains và thêm "${host}".`;
+          } else if (code === 'auth/popup-blocked') {
+            state.authError = 'Trình duyệt đã chặn cửa sổ đăng nhập. Hãy cho phép cửa sổ bật lên rồi bấm lại.';
           } else if (code === 'auth/popup-closed-by-user') {
             state.authError = 'Bạn đã đóng cửa sổ đăng nhập Google.';
           } else {
@@ -975,7 +1037,7 @@
           notify(created.length === 1 ? `Đã tạo key ${created[0]}!` : `Đã tạo thành công ${created.length} key!`, 'success');
           state.createdKeys = { keys: created, label, duration: durationText(f), maxDevices };
           if (created.length === 1) {
-            void copyText(created[0], 'License Key mới');
+            void copyText(created[0], 'License Key mới', { silent: true });
           }
           state.form.customKey = '';
           state.form.label = '';
@@ -1407,6 +1469,8 @@
         );
       }
 
+      const IN_APP_BROWSER = /FBAN|FBAV|FB_IAB|Instagram|Zalo|Line\/|MicroMessenger|; wv\)/i.test(navigator.userAgent);
+
       function renderSignInView() {
         return el(
           'div',
@@ -1438,6 +1502,17 @@
                 'Trang quản trị key AI_ANTI'
               )
             ),
+            IN_APP_BROWSER &&
+              el(
+                'div',
+                { className: 'rounded-xl border border-[#E5A93B]/40 bg-[#E5A93B]/10 p-3 text-xs text-[#F6D58E] leading-relaxed space-y-2' },
+                el('div', { text: 'Bạn đang mở trong Zalo/Messenger nên đăng nhập Google sẽ bị chặn. Hãy mở bằng Chrome hoặc Safari.' }),
+                el('button', {
+                  type: 'button',
+                  onClick: () => copyText(window.location.href, 'đường dẫn trang'),
+                  className: 'px-3 py-2 rounded-lg border border-[#E5A93B]/40 font-medium cursor-pointer',
+                }, 'Sao chép đường dẫn')
+              ),
             state.authError &&
               el(
                 'div',
@@ -2727,6 +2802,8 @@
         const selStart = active && typeof active.selectionStart === 'number' ? active.selectionStart : null;
         const selEnd = active && typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
 
+        const sheetScroll = root.querySelector('.adm-overlay > *')?.scrollTop || 0;
+
         clearNode(root);
         if (!state.authReady) {
           root.appendChild(
@@ -2743,6 +2820,8 @@
           return;
         }
         root.appendChild(renderDashboard());
+        const sheet = root.querySelector('.adm-overlay > *');
+        if (sheet) sheet.scrollTop = sheetScroll;
 
         if (focusKey) {
           const next = root.querySelector(`[data-focus-key="${focusKey}"]`);
@@ -2794,7 +2873,7 @@
           document.body.appendChild(a);
           a.click();
           a.remove();
-          URL.revokeObjectURL(url);
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
           notify('Đã tải bản sao lưu JSON (hãy cất ở nơi riêng tư).', 'success');
         } catch {
           notify('Không tạo được file sao lưu JSON.', 'warn');
