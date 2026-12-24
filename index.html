@@ -1526,7 +1526,7 @@
               ),
             el(
               'div',
-              { className: 'pt-2 border-t border-white/[0.08] text-[11px] text-[#71717A]' },
+              { className: 'pt-2 border-t border-white/[0.08] text-[11px] text-[#A1A1AA]' },
               `Project: ${FIREBASE_CONFIG.projectId}`
             )
           )
@@ -1539,6 +1539,8 @@
             ? 'text-[#86EFAC]'
             : tone === 'amber'
               ? 'text-[#F6D58E]'
+              : tone === 'orange'
+                ? 'text-orange-300'
               : tone === 'red'
                 ? 'text-red-300'
                 : 'text-[#F4F3EF]';
@@ -1599,7 +1601,7 @@
             { className: 'grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4' },
             filterCard(renderStatCard('Tổng số Key', counts.total), 'all'),
             filterCard(renderStatCard('Đang hoạt động', counts.active + counts.expiring, 'green'), 'active'),
-            filterCard(renderStatCard('Hết hạn', counts.expired, 'amber'), 'expired'),
+            filterCard(renderStatCard('Hết hạn', counts.expired, 'orange'), 'expired'),
             filterCard(renderStatCard('Đã khoá', counts.revoked, 'red'), 'revoked')
           ),
 
@@ -1620,7 +1622,7 @@
                   render();
                 },
                 className:
-                  'flex-1 rounded-xl border border-white/10 bg-[#131316] px-3.5 py-2 text-xs text-[#F4F3EF] placeholder:text-[#71717A] focus:outline-none focus:border-[#E5A93B]/60',
+                  'flex-1 rounded-xl border border-white/10 bg-[#131316] px-3.5 py-2 text-xs text-[#F4F3EF] placeholder:text-[#8B8B94] focus:outline-none focus:border-[#E5A93B]/60',
               }),
               el(
                 'select',
@@ -1673,7 +1675,7 @@
                     health === 'revoked'
                       ? 'bg-red-500/15 text-red-300 border-red-500/30'
                       : health === 'expired'
-                        ? 'bg-zinc-500/20 text-zinc-300 border-white/15'
+                        ? 'bg-orange-500/15 text-orange-300 border-orange-500/35'
                         : health === 'expiring'
                           ? 'bg-amber-500/15 text-amber-200 border-amber-500/30'
                           : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
@@ -1711,7 +1713,7 @@
                         ),
                         el('span', { className: `px-2 py-0.5 rounded-full text-[10px] font-medium border ${badgeCls}`, text: badgeText }),
                         el('span', {
-                          className: 'px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/[0.05] text-[#D4D4D8] border border-white/10',
+                          className: `px-2 py-0.5 rounded-full text-[10px] font-mono border ${badgeCls}`,
                           text: formatRemainingKey(r),
                         })
                       ),
@@ -1831,7 +1833,7 @@
             { className: 'grid grid-cols-2 md:grid-cols-4 gap-3' },
             renderStatCard('Tổng máy ghi nhận', counts.total),
             renderStatCard('Đang dùng thử 1h', counts.active, 'green'),
-            renderStatCard('Đã hết 1 giờ', counts.expired, 'amber'),
+            renderStatCard('Đã hết 1 giờ', counts.expired, 'orange'),
             renderStatCard('Bị khoá thủ công', counts.blocked, 'red')
           ),
           el(
@@ -1847,7 +1849,7 @@
                 render();
               },
               className:
-                'flex-1 rounded-xl border border-white/10 bg-[#131316] px-3.5 py-2 text-xs text-[#F4F3EF] placeholder:text-[#71717A] focus:outline-none focus:border-[#E5A93B]/60',
+                'flex-1 rounded-xl border border-white/10 bg-[#131316] px-3.5 py-2 text-xs text-[#F4F3EF] placeholder:text-[#8B8B94] focus:outline-none focus:border-[#E5A93B]/60',
             }),
             el(
               'select',
@@ -1881,7 +1883,7 @@
                     health === 'blocked'
                       ? 'bg-red-500/15 text-red-300 border-red-500/30'
                       : health === 'expired'
-                        ? 'bg-zinc-500/20 text-zinc-300 border-white/15'
+                        ? 'bg-orange-500/15 text-orange-300 border-orange-500/35'
                         : 'bg-[#E5A93B]/15 text-[#F6D58E] border-[#E5A93B]/35';
                   const badgeText =
                     health === 'blocked'
@@ -2051,7 +2053,7 @@
                         { className: 'min-w-0' },
                         el('div', { className: 'text-xs text-[#F4F3EF] truncate', text: req.email }),
                         el('div', {
-                          className: 'text-[10px] font-mono text-[#71717A] truncate',
+                          className: 'text-[10px] font-mono text-[#A1A1AA] truncate',
                           text: `UID: ${req.uid} · đăng nhập lúc ${formatDateTime(req.lastLoginAtMs)}`,
                         })
                       ),
@@ -2194,7 +2196,7 @@
                 ),
                 state.adminForm.mode === 'password' &&
                   el('p', {
-                    className: 'text-[11px] leading-relaxed text-[#71717A]',
+                    className: 'text-[11px] leading-relaxed text-[#A1A1AA]',
                     text: 'Hệ thống tạo tài khoản, gửi email xác minh và cấp quyền Admin. Admin mới phải bấm link xác minh trong email trước khi đăng nhập được. Cần bật Email/Password trong Firebase Console → Authentication → Sign-in method.',
                   }),
                 el(
@@ -2266,7 +2268,7 @@
             { className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-5 space-y-3' },
             el('h2', { className: 'text-sm font-semibold text-[#F4F3EF]', text: `Danh sách Admin phụ (${state.admins.length})` }),
             state.admins.length === 0
-              ? el('div', { className: 'text-xs text-[#71717A]', text: 'Chưa có Admin phụ nào.' })
+              ? el('div', { className: 'text-xs text-[#A1A1AA]', text: 'Chưa có Admin phụ nào.' })
               : el(
                   'div',
                   { className: 'space-y-2' },
@@ -2278,7 +2280,7 @@
                         'div',
                         { className: 'min-w-0' },
                         el('div', { className: 'text-xs text-[#F4F3EF] truncate', text: a.email }),
-                        el('div', { className: 'text-[10px] font-mono text-[#71717A] truncate', text: `UID: ${a.uid}` })
+                        el('div', { className: 'text-[10px] font-mono text-[#A1A1AA] truncate', text: `UID: ${a.uid}` })
                       ),
                       state.isSuperAdmin &&
                         el(
@@ -2402,7 +2404,7 @@
               { className: 'inline-flex flex-wrap p-0.5 rounded-lg bg-[#0B0B0C] border border-white/10 gap-0.5' },
               modes.map(modeBtn)
             ),
-            el('p', { className: 'text-[11px] text-[#71717A]', text: hints[tm.mode] }),
+            el('p', { className: 'text-[11px] text-[#A1A1AA]', text: hints[tm.mode] }),
             needsAmount &&
               el(
                 'div',
@@ -2610,13 +2612,13 @@
               ),
               el('div', { className: 'min-w-0' },
                 el('div', { className: 'text-[13px] font-semibold leading-tight text-[#F4F3EF]', text: 'Anti AI Photo' }),
-                el('div', { className: 'text-[10px] text-[#71717A] mt-1', text: 'ADMIN CONTROL PANEL' })
+                el('div', { className: 'text-[10px] text-[#A1A1AA] mt-1', text: 'ADMIN CONTROL PANEL' })
               )
             ),
             el(
               'div',
               { className: 'px-3 py-4 flex-1' },
-              el('div', { className: 'px-2 mb-2 text-[9px] font-semibold tracking-[0.16em] text-[#62626B]', text: 'QUẢN LÝ' }),
+              el('div', { className: 'px-2 mb-2 text-[9px] font-semibold tracking-[0.16em] text-[#9CA3AF]', text: 'QUẢN LÝ' }),
               el('nav', { className: 'flex flex-row lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0' },
                 tabBtn('keys', 'License Key', ICONS.key, state.licenses.length),
                 tabBtn('trials', 'Máy dùng thử 1 giờ', ICONS.cpu, state.trials.length),
@@ -2626,7 +2628,7 @@
             el(
               'div',
               { className: 'hidden lg:block p-4 border-t border-white/[0.07]' },
-              el('div', { className: 'text-[10px] text-[#62626B] mb-1', text: 'TÀI KHOẢN ĐANG ĐĂNG NHẬP' }),
+              el('div', { className: 'text-[10px] text-[#9CA3AF] mb-1', text: 'TÀI KHOẢN ĐANG ĐĂNG NHẬP' }),
               el('div', { className: 'text-[11px] text-[#A1A1AA] break-all leading-relaxed', text: state.user?.email || '' }),
               el('div', { className: 'mt-3 inline-flex items-center gap-1.5 text-[10px] text-emerald-300' },
                 el('span', { className: 'w-1.5 h-1.5 rounded-full bg-emerald-400' }),
@@ -2647,7 +2649,7 @@
                 { className: 'w-full px-4 sm:px-6 xl:px-8 py-3 flex flex-wrap items-center justify-between gap-3' },
                 el('div', { className: 'min-w-0' },
                   el('div', { className: 'text-sm font-semibold text-[#F4F3EF]', text: state.tab === 'keys' ? 'Quản lý License Key' : state.tab === 'trials' ? 'Quản lý máy dùng thử' : 'Phân quyền quản trị' }),
-                  el('div', { className: 'text-[10px] text-[#71717A] mt-0.5', text: state.lastLoadedAt ? `Dữ liệu cập nhật lúc ${new Date(state.lastLoadedAt).toLocaleTimeString('vi-VN')}` : 'Trung tâm quản trị Anti AI Photo' })
+                  el('div', { className: 'text-[10px] text-[#A1A1AA] mt-0.5', text: state.lastLoadedAt ? `Dữ liệu cập nhật lúc ${new Date(state.lastLoadedAt).toLocaleTimeString('vi-VN')}` : 'Trung tâm quản trị Anti AI Photo' })
                 ),
                 el('div', { className: 'flex items-center gap-2' },
                   actionButton('Sao lưu JSON', ICONS.download, handleExportBackupJson, true, false, 'Tải file JSON sao lưu toàn bộ key và máy dùng thử'),
