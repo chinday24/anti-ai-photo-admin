@@ -2583,121 +2583,126 @@
                 state.tab = id;
                 render();
               },
-              className: `inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+              className: `w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#E5A93B]/15 border-[#E5A93B]/40 text-[#F6D58E]'
-                  : 'bg-transparent border-white/[0.08] text-[#A1A1AA] hover:text-[#F4F3EF] hover:bg-white/[0.04]'
+                  ? 'bg-[#E5A93B]/15 text-[#F6D58E] border border-[#E5A93B]/30'
+                  : 'text-[#A1A1AA] border border-transparent hover:bg-white/[0.05] hover:text-[#F4F3EF]'
               }`,
             },
-            svgIcon(icon, 'w-3.5 h-3.5'),
-            label,
+            el('span', { className: 'flex items-center gap-2.5 min-w-0' },
+              svgIcon(icon, 'w-4 h-4 shrink-0'),
+              el('span', { className: 'truncate', text: label })
+            ),
             typeof count === 'number' &&
-              el('span', { className: 'font-mono text-[10px] opacity-80', text: `(${count})` })
+              el('span', { className: 'shrink-0 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-mono text-[#A1A1AA]', text: String(count) })
           );
         };
 
+        const actionButton = (label, icon, onClick, accent = false, disabled = false, title = '') =>
+          el(
+            'button',
+            {
+              type: 'button',
+              onClick,
+              disabled,
+              title,
+              className: `inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                accent
+                  ? 'border-[#E5A93B]/35 bg-[#E5A93B]/10 text-[#F6D58E] hover:bg-[#E5A93B]/20'
+                  : 'border-white/10 bg-[#131316] text-[#D4D4D8] hover:bg-white/[0.06] hover:text-white'
+              }`,
+            },
+            svgIcon(icon, 'w-3.5 h-3.5'),
+            el('span', { className: 'hidden sm:inline', text: label })
+          );
+
         return el(
           'div',
-          { className: 'flex-1 flex flex-col' },
-          // Header
+          { className: 'min-h-screen flex flex-col lg:flex-row bg-[#0B0B0C]' },
+
+          // Sidebar navigation
           el(
-            'header',
-            { className: 'sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0B0C]/90 backdrop-blur-md' },
+            'aside',
+            { className: 'w-full lg:w-[232px] lg:min-h-screen lg:sticky lg:top-0 lg:h-screen shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#101012] flex flex-col' },
             el(
               'div',
-              { className: 'max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3' },
-              el(
-                'div',
-                { className: 'flex items-center gap-2.5' },
-                el(
-                  'div',
-                  { className: 'w-9 h-9 rounded-xl bg-[#E5A93B]/15 border border-[#E5A93B]/35 text-[#F6D58E] flex items-center justify-center' },
-                  svgIcon(ICONS.shield, 'w-4 h-4')
-                ),
-                el(
-                  'div',
-                  null,
-                  el('div', { className: 'text-sm font-semibold leading-tight', text: 'Anti AI Photo — Admin' }),
-                  el('div', { className: 'text-[11px] text-[#71717A] leading-tight', text: state.user?.email || '' })
-                )
+              { className: 'flex items-center gap-3 px-5 py-4 border-b border-white/[0.07]' },
+              el('div', { className: 'w-9 h-9 rounded-xl bg-[#E5A93B]/15 border border-[#E5A93B]/35 text-[#F6D58E] flex items-center justify-center shrink-0' },
+                svgIcon(ICONS.shield, 'w-4 h-4')
               ),
-              el(
-                'div',
-                { className: 'flex items-center gap-2' },
-                state.lastLoadedAt &&
-                  el('span', {
-                    className: 'hidden md:inline text-[11px] text-[#71717A] mr-1',
-                    title: 'Dữ liệu tự động làm mới mỗi 30 giây khi bạn không đang nhập liệu',
-                    text: `${state.loadingData ? 'Đang cập nhật…' : 'Cập nhật'} ${new Date(state.lastLoadedAt).toLocaleTimeString('vi-VN')} · tự làm mới 30s`,
-                  }),
-                el(
-                  'button',
-                  {
-                    type: 'button',
-                    onClick: handleExportBackupJson,
-                    title: 'Tải file JSON sao lưu toàn bộ key & máy dùng thử (để cất vào GitHub Private hoặc máy tính)',
-                    className: 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-[#131316] hover:bg-white/[0.06] text-xs text-[#F6D58E] cursor-pointer',
-                  },
-                  svgIcon(ICONS.download, 'w-3.5 h-3.5'),
-                  el('span', { className: 'hidden sm:inline', text: 'Sao lưu JSON' })
-                ),
-                el(
-                  'button',
-                  {
-                    type: 'button',
-                    disabled: state.loadingData,
-                    onClick: () => loadAllData(false),
-                    className: 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-[#131316] hover:bg-white/[0.06] text-xs text-[#F4F3EF] cursor-pointer disabled:opacity-50',
-                  },
-                  svgIcon(ICONS.refresh, 'w-3.5 h-3.5'),
-                  el('span', { className: 'hidden sm:inline', text: 'Làm mới' })
-                ),
-                el(
-                  'button',
-                  {
-                    type: 'button',
-                    onClick: handleSignOut,
-                    className: 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-[#131316] hover:bg-white/[0.06] text-xs text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
-                  },
-                  svgIcon(ICONS.logout, 'w-3.5 h-3.5'),
-                  el('span', { className: 'hidden sm:inline', text: 'Thoát' })
-                )
+              el('div', { className: 'min-w-0' },
+                el('div', { className: 'text-[13px] font-semibold leading-tight text-[#F4F3EF]', text: 'Anti AI Photo' }),
+                el('div', { className: 'text-[10px] text-[#71717A] mt-1', text: 'ADMIN CONTROL PANEL' })
+              )
+            ),
+            el(
+              'div',
+              { className: 'px-3 py-4 flex-1' },
+              el('div', { className: 'px-2 mb-2 text-[9px] font-semibold tracking-[0.16em] text-[#62626B]', text: 'QUẢN LÝ' }),
+              el('nav', { className: 'flex flex-row lg:flex-col gap-1 overflow-x-auto' },
+                tabBtn('keys', 'License Key', ICONS.key, state.licenses.length),
+                tabBtn('trials', 'Máy dùng thử 1 giờ', ICONS.cpu, state.trials.length),
+                state.isSuperAdmin && tabBtn('admins', 'Phân quyền Admin', ICONS.users, state.admins.length)
+              )
+            ),
+            el(
+              'div',
+              { className: 'hidden lg:block p-4 border-t border-white/[0.07]' },
+              el('div', { className: 'text-[10px] text-[#62626B] mb-1', text: 'TÀI KHOẢN ĐANG ĐĂNG NHẬP' }),
+              el('div', { className: 'text-[11px] text-[#A1A1AA] break-all leading-relaxed', text: state.user?.email || '' }),
+              el('div', { className: 'mt-3 inline-flex items-center gap-1.5 text-[10px] text-emerald-300' },
+                el('span', { className: 'w-1.5 h-1.5 rounded-full bg-emerald-400' }),
+                'Đã xác thực'
               )
             )
           ),
 
-          // Body
+          // Main workspace
           el(
-            'main',
-            { className: 'flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5' },
-            state.dataError &&
+            'div',
+            { className: 'min-w-0 flex-1 flex flex-col' },
+            el(
+              'header',
+              { className: 'sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0B0C]/90 backdrop-blur-md' },
               el(
                 'div',
-                { className: 'rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-xs text-red-200 flex flex-wrap items-center justify-between gap-3' },
-                el('span', { className: 'leading-relaxed flex-1 min-w-[200px]', text: state.dataError }),
-                el(
-                  'button',
-                  {
-                    type: 'button',
-                    disabled: state.loadingData,
-                    onClick: () => loadAllData(false),
-                    className: 'px-3 py-1.5 rounded-lg border border-red-400/35 bg-red-500/15 hover:bg-red-500/25 text-[11px] font-medium text-red-100 cursor-pointer shrink-0 disabled:opacity-50',
-                  },
-                  'Thử lại'
+                { className: 'w-full px-4 sm:px-6 xl:px-8 py-3 flex flex-wrap items-center justify-between gap-3' },
+                el('div', { className: 'min-w-0' },
+                  el('div', { className: 'text-sm font-semibold text-[#F4F3EF]', text: state.tab === 'keys' ? 'Quản lý License Key' : state.tab === 'trials' ? 'Quản lý máy dùng thử' : 'Phân quyền quản trị' }),
+                  el('div', { className: 'text-[10px] text-[#71717A] mt-0.5', text: state.lastLoadedAt ? `Dữ liệu cập nhật lúc ${new Date(state.lastLoadedAt).toLocaleTimeString('vi-VN')}` : 'Trung tâm quản trị Anti AI Photo' })
+                ),
+                el('div', { className: 'flex items-center gap-2' },
+                  actionButton('Sao lưu JSON', ICONS.download, handleExportBackupJson, true, false, 'Tải file JSON sao lưu toàn bộ key và máy dùng thử'),
+                  actionButton(state.loadingData ? 'Đang tải' : 'Làm mới', ICONS.refresh, () => loadAllData(false), false, state.loadingData, 'Tải lại dữ liệu mới nhất'),
+                  actionButton('Thoát', ICONS.logout, handleSignOut)
                 )
-              ),
-            el(
-              'nav',
-              { className: 'flex items-center gap-2 overflow-x-auto pb-1' },
-              tabBtn('keys', 'License Key', ICONS.key, state.licenses.length),
-              tabBtn('trials', 'Máy dùng thử 1h', ICONS.cpu, state.trials.length),
-              state.isSuperAdmin && tabBtn('admins', 'Phân quyền Admin', ICONS.users, state.admins.length)
+              )
             ),
-            state.tab === 'keys'
-              ? renderKeysTab()
-              : state.tab === 'trials'
-                ? renderTrialsTab()
-                : renderAdminsTab()
+            el(
+              'main',
+              { className: 'w-full max-w-[1600px] mx-auto flex-1 px-4 sm:px-6 xl:px-8 py-5 lg:py-7 space-y-5' },
+              state.dataError &&
+                el(
+                  'div',
+                  { className: 'rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-xs text-red-200 flex flex-wrap items-center justify-between gap-3' },
+                  el('span', { className: 'leading-relaxed flex-1 min-w-[200px]', text: state.dataError }),
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      disabled: state.loadingData,
+                      onClick: () => loadAllData(false),
+                      className: 'px-3 py-1.5 rounded-lg border border-red-400/35 bg-red-500/15 hover:bg-red-500/25 text-[11px] font-medium text-red-100 cursor-pointer shrink-0 disabled:opacity-50',
+                    },
+                    'Thử lại'
+                  )
+                ),
+              state.tab === 'keys'
+                ? renderKeysTab()
+                : state.tab === 'trials'
+                  ? renderTrialsTab()
+                  : renderAdminsTab()
+            )
           ),
           renderConfirmModal(),
           renderTimeModal()
