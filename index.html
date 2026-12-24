@@ -907,7 +907,16 @@
         return el(
           'form',
           { onSubmit: handleCreateKeys, className: 'rounded-2xl border border-[#E5A93B]/30 bg-[#151412] p-4 sm:p-5 space-y-5' },
-          el('h2', { className: 'text-sm font-semibold text-[#F6D58E]', text: 'Tạo License Key mới' }),
+          el('div', { className: 'flex items-center justify-between gap-3' },
+            el('h2', { className: 'text-sm font-semibold text-[#F6D58E]', text: 'Tạo License Key mới' }),
+            el('button', {
+              type: 'button',
+              title: 'Đóng',
+              'aria-label': 'Đóng',
+              onClick: () => { state.showCreateForm = false; render(); },
+              className: 'w-10 h-10 shrink-0 rounded-full border border-white/10 text-xl leading-none text-[#A1A1AA] hover:text-[#F4F3EF] cursor-pointer',
+            }, '×')
+          ),
           step(1, 'Khách hàng là ai?',
             field('Tên / số điện thoại (để sau này tìm lại)', { value: f.label, onInput: set('label'), placeholder: 'VD: Studio ABC — 09xx' })
           ),
