@@ -1394,9 +1394,9 @@
                 : 'text-[#F4F3EF]';
         return el(
           'div',
-          { className: 'rounded-xl border border-white/[0.08] bg-[#131316] p-4' },
-          el('div', { className: 'text-[11px] text-[#A1A1AA]', text: label }),
-          el('div', { className: `mt-1 text-2xl font-semibold font-mono tabular-nums ${valColor}`, text: String(value) })
+          { className: 'min-h-[94px] rounded-xl border border-white/[0.08] bg-[#131316] px-4 py-3.5 flex flex-col justify-between transition-colors hover:border-white/[0.14]' },
+          el('div', { className: 'text-[10px] sm:text-[11px] font-medium tracking-wide text-[#A1A1AA]', text: label }),
+          el('div', { className: `mt-2 text-[26px] leading-none font-semibold font-mono tabular-nums ${valColor}`, text: String(value) })
         );
       }
 
@@ -1434,7 +1434,7 @@
           // Stats
           el(
             'div',
-            { className: 'grid grid-cols-2 md:grid-cols-4 gap-3' },
+            { className: 'grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4' },
             renderStatCard('Tổng số Key', counts.total),
             renderStatCard('Đang hoạt động', counts.active + counts.expiring, 'green'),
             renderStatCard('Hết hạn', counts.expired, 'amber'),
@@ -1444,10 +1444,10 @@
           // Toolbar
           el(
             'div',
-            { className: 'flex flex-col md:flex-row gap-3 md:items-center md:justify-between' },
+            { className: 'flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between rounded-2xl border border-white/[0.07] bg-[#101012] p-3 sm:p-4' },
             el(
               'div',
-              { className: 'flex flex-1 flex-col sm:flex-row gap-2' },
+              { className: 'flex min-w-0 flex-1 flex-col sm:flex-row gap-2' },
               el('input', {
                 type: 'text',
                 'data-focus-key': 'key-search',
@@ -1469,7 +1469,7 @@
                     render();
                   },
                   className:
-                    'rounded-xl border border-white/10 bg-[#131316] px-3 py-2 text-xs text-[#F4F3EF] focus:outline-none focus:border-[#E5A93B]/60',
+                    'min-w-[170px] rounded-xl border border-white/10 bg-[#131316] px-3 py-2.5 text-xs text-[#F4F3EF] focus:outline-none focus:border-[#E5A93B]/60',
                 },
                 el('option', { value: 'all', text: 'Tất cả trạng thái' }),
                 el('option', { value: 'active', text: 'Hoạt động' }),
@@ -1712,7 +1712,7 @@
                   return el(
                     'div',
                     {
-                      className: 'rounded-2xl border border-white/[0.08] bg-[#131316] p-4 flex flex-col lg:flex-row lg:items-center gap-4',
+                      className: 'rounded-xl border border-white/[0.08] bg-[#131316] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center gap-3 sm:gap-4 hover:border-white/[0.14] transition-colors',
                     },
                     el(
                       'div',
@@ -2583,7 +2583,7 @@
                 state.tab = id;
                 render();
               },
-              className: `w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer ${
+              className: `w-full min-w-[148px] lg:min-w-0 flex items-center justify-between gap-3 px-3 py-3 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer ${
                 active
                   ? 'bg-[#E5A93B]/15 text-[#F6D58E] border border-[#E5A93B]/30'
                   : 'text-[#A1A1AA] border border-transparent hover:bg-white/[0.05] hover:text-[#F4F3EF]'
@@ -2623,7 +2623,7 @@
           // Sidebar navigation
           el(
             'aside',
-            { className: 'w-full lg:w-[232px] lg:min-h-screen lg:sticky lg:top-0 lg:h-screen shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#101012] flex flex-col' },
+            { className: 'w-full lg:w-[248px] lg:min-h-screen lg:sticky lg:top-0 lg:h-screen shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#101012] flex flex-col' },
             el(
               'div',
               { className: 'flex items-center gap-3 px-5 py-4 border-b border-white/[0.07]' },
@@ -2639,7 +2639,7 @@
               'div',
               { className: 'px-3 py-4 flex-1' },
               el('div', { className: 'px-2 mb-2 text-[9px] font-semibold tracking-[0.16em] text-[#62626B]', text: 'QUẢN LÝ' }),
-              el('nav', { className: 'flex flex-row lg:flex-col gap-1 overflow-x-auto' },
+              el('nav', { className: 'flex flex-row lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0' },
                 tabBtn('keys', 'License Key', ICONS.key, state.licenses.length),
                 tabBtn('trials', 'Máy dùng thử 1 giờ', ICONS.cpu, state.trials.length),
                 state.isSuperAdmin && tabBtn('admins', 'Phân quyền Admin', ICONS.users, state.admins.length)
@@ -2680,7 +2680,7 @@
             ),
             el(
               'main',
-              { className: 'w-full max-w-[1600px] mx-auto flex-1 px-4 sm:px-6 xl:px-8 py-5 lg:py-7 space-y-5' },
+              { className: 'w-full max-w-[1720px] mx-auto flex-1 px-3 sm:px-6 2xl:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6' },
               state.dataError &&
                 el(
                   'div',
