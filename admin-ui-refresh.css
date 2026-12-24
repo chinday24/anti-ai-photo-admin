@@ -1,0 +1,35 @@
+/* Admin interface refresh — CSS only; business logic unchanged. */
+:root{color-scheme:dark;--ui-accent:#60a5fa;--ui-edge:rgba(148,163,184,.14)}
+html,body{background:#080f1c!important;color:#edf5ff}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse 65% 40% at 70% -10%,rgba(59,130,246,.13),transparent 80%)}
+#app aside{background:#0e1728!important;border-color:var(--ui-edge)!important}
+#app header{background:rgba(8,15,28,.93)!important;border-color:var(--ui-edge)!important;box-shadow:0 8px 30px rgba(0,0,0,.1)}
+#app .bg-\[\#131316\],#app .bg-\[\#101012\],#app .bg-\[\#151412\]{background-color:#111d30!important}
+#app .bg-\[\#0B0B0C\]{background-color:#0a1423!important}
+#app .text-\[\#F4F3EF\]{color:#eff6ff!important}
+#app .text-\[\#A1A1AA\],#app .text-\[\#9CA3AF\]{color:#9eb0ca!important}
+#app .text-\[\#D4D4D8\]{color:#c6d5e9!important}
+#app .text-\[\#F6D58E\]{color:#93c5fd!important}
+#app .border-white\/10,#app .border-white\/\[0\.08\],#app .border-white\/\[0\.07\]{border-color:var(--ui-edge)!important}
+#app .bg-\[\#E5A93B\]{background:#60a5fa!important;border-color:#60a5fa!important;color:#081728!important}
+#app .hover\:bg-\[\#F0B84F\]:hover{background:#93c5fd!important}
+#app .border-\[\#E5A93B\]\/30,#app .border-\[\#E5A93B\]\/35,#app .border-\[\#E5A93B\]\/40{border-color:rgba(96,165,250,.35)!important}
+#app .bg-\[\#E5A93B\]\/10,#app .bg-\[\#E5A93B\]\/15,#app .bg-\[\#E5A93B\]\/20{background:rgba(96,165,250,.13)!important}
+#app .ring-\[\#E5A93B\]\/70{--tw-ring-color:rgba(96,165,250,.6)!important}
+#app input,#app textarea,#app select{background:#0b1627!important;border:1px solid #293b56!important;border-radius:12px;color:#edf5ff!important;min-height:42px;transition:border-color .15s,box-shadow .15s}
+#app input:focus-visible,#app textarea:focus-visible,#app select:focus-visible{outline:none;border-color:#60a5fa!important;box-shadow:0 0 0 3px rgba(96,165,250,.17)}
+#app button{transition:background-color .17s,border-color .17s,transform .17s}
+#app button:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+#app button:not(:disabled):active{transform:translateY(1px)}
+#app aside .adm-brand{min-height:80px}
+#app aside .adm-brand>div:first-child{background:linear-gradient(135deg,#2563eb,#38bdf8)!important;color:white!important;border:0!important;box-shadow:0 6px 18px rgba(37,99,235,.25)}
+#app aside .adm-nav button{border-radius:12px}
+#app main .adm-stats button>div{background:linear-gradient(140deg,#15253e,#101b2d)!important;border:1px solid #253955!important;border-radius:16px;box-shadow:0 8px 24px rgba(2,8,23,.12)}
+#app main .adm-stats button:hover>div{border-color:rgba(96,165,250,.5)!important}
+#app main .rounded-xl.border,#app main .rounded-2xl.border{box-shadow:0 8px 24px rgba(2,8,23,.10)}
+#app .adm-overlay{background:rgba(2,6,23,.8)!important;backdrop-filter:blur(7px)}
+#app .adm-overlay>*{background:#111e32!important;border-color:#30435f!important;box-shadow:0 24px 70px rgba(0,0,0,.45)}
+#app code{letter-spacing:.012em}
+@media(min-width:1024px){#app aside{width:258px}#app main{padding-top:28px}}
+@media(max-width:640px){#app main .adm-stats button>div{border-radius:12px;padding:8px!important}#app header>div{padding:12px!important}}
+@media(prefers-reduced-motion:reduce){#app button,#app input,#app select,#app textarea{transition:none!important}}
