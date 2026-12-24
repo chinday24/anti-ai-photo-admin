@@ -381,15 +381,31 @@
       }
 
       async function fetchCollectionWithFallback(colName, orderField, maxCount = 200) {
+        const fallbackQuery = () =>
+          getDocs(query(collection(db, colName), limit(maxCount)));
+
         try {
-          return await getDocs(
+          const ordered = await getDocs(
             query(collection(db, colName), orderBy(orderField, 'desc'), limit(maxCount))
           );
+
+          // Firestore orderBy excludes documents that do not contain the ordered
+          // field. If the ordered query is empty, retry a bounded unordered read
+          // so older/legacy records are not silently hidden from the Admin list.
+          if (ordered.empty) {
+            const fallback = await fallbackQuery();
+            if (!fallback.empty) return fallback;
+          }
+          return ordered;
         } catch (err) {
           const code = err && err.code ? String(err.code) : '';
-          // Fall back to unordered bounded query when missing index or field
-          if (code === 'failed-precondition' || code === 'invalid-argument') {
-            return await getDocs(query(collection(db, colName), limit(maxCount)));
+          // Fall back to unordered bounded query when the index/order field is unavailable.
+          if (
+            code === 'failed-precondition' ||
+            code === 'invalid-argument' ||
+            code === 'not-found'
+          ) {
+            return await fallbackQuery();
           }
           throw err;
         }
@@ -1411,14 +1427,19 @@
         const counts = { total: state.licenses.length, active: 0, expiring: 0, expired: 0, revoked: 0 };
         for (const r of state.licenses) counts[getKeyHealth(r)]++;
 
-        const q = state.keySearch.trim().toLowerCase();
+        const q = String(state.keySearch || '').trim().toLowerCase();
         const filtered = state.licenses.filter((r) => {
+          // "Tất cả trạng thái" must never discard a record because of a
+          // missing/legacy status or expiry field.
           if (state.keyFilter !== 'all' && getKeyHealth(r) !== state.keyFilter) return false;
           if (!q) return true;
+          const key = String(r.key || '').toLowerCase();
+          const label = String(r.label || '').toLowerCase();
+          const devices = Array.isArray(r.boundDevices) ? r.boundDevices : [];
           return (
-            r.key.toLowerCase().includes(q) ||
-            r.label.toLowerCase().includes(q) ||
-            r.boundDevices.some((d) => String(d).toLowerCase().includes(q))
+            key.includes(q) ||
+            label.includes(q) ||
+            devices.some((d) => String(d || '').toLowerCase().includes(q))
           );
         });
 
