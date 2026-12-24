@@ -456,7 +456,7 @@
                   updatedAtMs: toMillis(data.updatedAt),
                 };
               })
-              .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+              .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
           } else {
             failedErrors.push(
               `License Key (${licRes.reason?.code || 'lỗi'}): ${licRes.reason?.message || 'Không có quyền đọc.'}`
@@ -1700,6 +1700,11 @@
                       el(
                         'div',
                         { className: 'flex flex-wrap items-center gap-2' },
+                        // number = creation order among all keys, so filtering never renumbers
+                        el('span', {
+                          className: 'min-w-[28px] px-1.5 py-0.5 rounded-md bg-white/[0.08] text-center text-xs font-mono font-semibold text-[#F6D58E]',
+                          text: String(state.licenses.indexOf(r) + 1),
+                        }),
                         el('code', { className: 'text-sm font-mono font-semibold text-[#F4F3EF]', text: r.key }),
                         el(
                           'button',
