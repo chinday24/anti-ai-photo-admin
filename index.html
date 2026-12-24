@@ -381,34 +381,11 @@
       }
 
       async function fetchCollectionWithFallback(colName, orderField, maxCount = 200) {
-        const fallbackQuery = () =>
-          getDocs(query(collection(db, colName), limit(maxCount)));
-
-        try {
-          const ordered = await getDocs(
-            query(collection(db, colName), orderBy(orderField, 'desc'), limit(maxCount))
-          );
-
-          // Firestore orderBy excludes documents that do not contain the ordered
-          // field. If the ordered query is empty, retry a bounded unordered read
-          // so older/legacy records are not silently hidden from the Admin list.
-          if (ordered.empty) {
-            const fallback = await fallbackQuery();
-            if (!fallback.empty) return fallback;
-          }
-          return ordered;
-        } catch (err) {
-          const code = err && err.code ? String(err.code) : '';
-          // Fall back to unordered bounded query when the index/order field is unavailable.
-          if (
-            code === 'failed-precondition' ||
-            code === 'invalid-argument' ||
-            code === 'not-found'
-          ) {
-            return await fallbackQuery();
-          }
-          throw err;
-        }
+        // Read a bounded collection without orderBy. Firestore orderBy excludes
+        // documents that do not contain the ordered field, even when other
+        // matching documents exist. Sorting is done safely in the client after
+        // mapping, so legacy records remain visible as well.
+        return await getDocs(query(collection(db, colName), limit(maxCount)));
       }
 
       // silent = background refresh: no loading flash, keeps current data on screen.
@@ -1431,7 +1408,13 @@
         const filtered = state.licenses.filter((r) => {
           // "Tất cả trạng thái" must never discard a record because of a
           // missing/legacy status or expiry field.
-          if (state.keyFilter !== 'all' && getKeyHealth(r) !== state.keyFilter) return false;
+          // Match the "Đang hoạt động" statistic: expiring keys are still active.
+          if (
+            state.keyFilter !== 'all' &&
+            !(state.keyFilter === 'active'
+              ? ['active', 'expiring'].includes(getKeyHealth(r))
+              : getKeyHealth(r) === state.keyFilter)
+          ) return false;
           if (!q) return true;
           const key = String(r.key || '').toLowerCase();
           const label = String(r.label || '').toLowerCase();
