@@ -311,8 +311,8 @@ const VIEW = {
   },
   pricing() {
     return h`<div class="row"><span class="mut">Giá mới chỉ áp dụng cho giao dịch từ lúc lưu.</span><span class="sp"></span>${can('pricing', 'add') && btn('plan', '', '+ Thêm gói', 'pri')}</div>
-    ${can('pricing', 'edit') && h`<div class="row">${btn('autosort', '', 'Tự sắp xếp theo thời hạn')}<span class="mut">Hoặc dùng ↑ ↓ để tự xếp. Nút chọn gói sẽ theo đúng thứ tự này.</span></div>`}
-    ${table([th('Thứ tự'), th('Gói'), th('Thời hạn'), th('Giá bán'), th('Thao tác')], sortedPlans().map((p, i, all) => h`<tr><td><div class="row" style="flex-wrap:nowrap"><b>${i + 1}</b>${can('pricing', 'edit') && h`${btn('up', p.id, '↑', 'sq', i === 0)}${btn('down', p.id, '↓', 'sq', i === all.length - 1)}`}</div></td><td>${p.name}</td><td>${p.hours ? durText(p.hours) : 'Vĩnh viễn'}</td><td><b>${money(p.price)}</b>${oddPrice(p) && h`<div class="tag expiring" style="white-space:normal">Rẻ hơn gói ngắn hơn, kiểm tra lại</div>`}</td><td><div class="row">${can('pricing', 'edit') && btn('plan', p.id, 'Sửa')}${can('pricing', 'delete') && btn('delplan', p.id, 'Xoá', 'bad')}</div></td></tr>`), 'Chưa có gói giá — bấm "Thêm gói"')}
+    ${can('pricing', 'edit') && (() => { const l = sortedPlans(), i = l.findIndex((p) => p.id === S.pickPlan); return h`<div class="row">${btn('up', S.pickPlan || '', '↑ Lên', '', i <= 0)}${btn('down', S.pickPlan || '', '↓ Xuống', '', i < 0 || i === l.length - 1)}${btn('autosort', '', 'Tự sắp xếp theo thời hạn')}<span class="mut">${i < 0 ? 'Chọn một gói ở cột Thứ tự rồi bấm ↑ ↓.' : `Đang chọn: ${l[i].name}`}</span></div>`; })()}
+    ${table([th('Thứ tự'), th('Gói'), th('Thời hạn'), th('Giá bán'), th('Thao tác')], sortedPlans().map((p, i) => h`<tr><td><label class="row" style="flex-wrap:nowrap;cursor:pointer">${can('pricing', 'edit') && h`<input type="radio" name="pickplan" data-act="pickplan" data-id="${p.id}" aria-label="Chọn ${p.name}" ${S.pickPlan === p.id ? 'checked' : ''}>`}<b>${i + 1}</b></label></td><td>${p.name}</td><td>${p.hours ? durText(p.hours) : 'Vĩnh viễn'}</td><td><b>${money(p.price)}</b>${oddPrice(p) && h`<div class="tag expiring" style="white-space:normal">Rẻ hơn gói ngắn hơn, kiểm tra lại</div>`}</td><td><div class="row">${can('pricing', 'edit') && btn('plan', p.id, 'Sửa')}${can('pricing', 'delete') && btn('delplan', p.id, 'Xoá', 'bad')}</div></td></tr>`), 'Chưa có gói giá — bấm "Thêm gói"')}
     ${S.sup && h`<h2>Lịch sử giá</h2>${table([th('Thời gian'), th('Gói'), th('Giá cũ'), th('Giá mới'), th('Người sửa')], [...S.data.priceHistory].sort((a, b) => b.at - a.at).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.name}</td><td>${money(p.from)}</td><td>${money(p.to)}</td><td>${p.by}</td></tr>`))}`}`;
   },
   perms() {
@@ -535,6 +535,7 @@ const ACT = {
     if (p) { f.hours.value = p.hours; f.amount.value = num(p.price); }
     sync(f);
   },
+  pickplan: (id) => { S.pickPlan = id; render(); },
   up: (id) => movePlan(id, -1),
   down: (id) => movePlan(id, 1),
   autosort: () => run(() => saveOrder([...S.data.plans].sort((a, b) => span(a) - span(b) || a.price - b.price)), 'Đã tự sắp xếp theo thời hạn'),
