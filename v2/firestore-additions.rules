@@ -5,7 +5,9 @@
 function v2Signed()  { return request.auth != null && request.auth.token.email_verified == true; }
 function v2Super()   { return v2Signed() && (request.auth.token.email in ['chinhmanh29@gmail.com','baebechinh@gmail.com']
                         || (v2Staff() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'superadmin')); }
-function v2Staff()   { return v2Signed() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+// Nhân viên bị khoá (admins/{uid}.disabled == true) mất mọi quyền ở máy chủ.
+function v2Staff()   { return v2Signed() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+                        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('disabled', false) != true; }
 function v2Admin()   { return v2Signed() && (request.auth.token.email in ['chinhmanh29@gmail.com','baebechinh@gmail.com'] || v2Staff()); }
 function v2Can(sec, act) {
   return v2Super() || (v2Staff()

@@ -12,7 +12,7 @@ Thư mục này đã được cấu hình sẵn **mọi lớp bảo mật phía 
 
 | File | Công dụng |
 |---|---|
-| `index.html` | Trang Admin duy nhất (Quản lý Key, Máy dùng thử 1h, Phân quyền Admin, **Sao lưu JSON**, **tự đăng xuất sau 30 phút không thao tác**) |
+| `index.html` + `app.js` | Trang Admin chính (bản demo3): License Key, Khách hàng, Dùng thử, Doanh thu, Bảng giá, Phân quyền nhân viên (thêm / khoá / đặt lại mật khẩu / thu hồi), Mẫu tin nhắn, Lịch sử, **Sao lưu JSON**, **tự đăng xuất sau 30 phút không thao tác**. Trang cũ xem lại trong lịch sử git. `/demo3/` tự chuyển về trang chính. Cần dán `v2/firestore-additions.rules` vào Firestore Rules. |
 | `_headers` | Header bảo mật cao cho **Cloudflare Pages / Netlify** (`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, `CSP`) |
 | `vercel.json` | Header bảo mật tương tự nếu bạn chọn **Vercel** |
 | `robots.txt` | Chặn Google/Bing lập chỉ mục trang Admin |

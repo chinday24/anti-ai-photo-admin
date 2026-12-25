@@ -73,7 +73,8 @@ async function firebaseStore() {
     reset: (e) => au.sendPasswordResetEmail(auth, e),
     signOut: () => au.signOut(auth),
     changePassword: async (oldP, newP) => { const u = auth.currentUser; await au.reauthenticateWithCredential(u, au.EmailAuthProvider.credential(u.email, oldP)); await au.updatePassword(u, newP); },
-    // secondary app so the Super Admin stays signed in while the account is created
+    // secondary app so the Super Admin stays signed in while the account is created.
+    // Trả về uid khi tạo mới; trả về null nếu email đã có tài khoản Firebase (vd. nhân viên cũ bị thu hồi quyền).
     createAccount: async (email) => {
       const second = A.initializeApp(CFG, 'account-creator-' + Date.now()), sa = au.getAuth(second);
       try {
@@ -81,6 +82,9 @@ async function firebaseStore() {
         await au.sendEmailVerification(r.user);
         await au.sendPasswordResetEmail(sa, email);
         return r.user.uid;
+      } catch (e) {
+        if (e?.code === 'auth/email-already-in-use') return null;
+        throw e;
       } finally { await A.deleteApp(second); }
     },
   };
@@ -167,6 +171,11 @@ const num = (n) => (n ? n.toLocaleString('vi-VN') : '');
 /* ---------- load ---------- */
 async function load(silent) {
   if (!S.admin) return;
+  // nhân viên bị khoá / thu hồi trong lúc đang đăng nhập thì bị đăng xuất ở lần làm mới kế tiếp
+  if (!SUPERS.includes(String(S.user.email).toLowerCase())) {
+    const me = await store.get('admins', S.user.uid).catch(() => undefined);
+    if (me === null || me?.disabled) { await store.signOut(); return; }
+  }
   const want = ['licenses', 'trials', 'customers', 'plans', 'settings'];
   if (can('revenue') || can('keys', 'delete')) want.push('payments');
   if (S.sup) want.push('admins', 'accessRequests', 'auditLog', 'priceHistory', 'payments');
@@ -179,7 +188,23 @@ async function load(silent) {
     else S.missing.push(cols[i]);
   });
   S.at = Date.now();
+  if (S.sup && await autoGrant()) return load(silent);
   if (!silent || !S.dlg) render();
+}
+// Email được mời nhưng đã có tài khoản Firebase: khi người đó đăng nhập (tạo accessRequests) thì tự cấp quyền.
+const invites = () => S.data.settings.find((s) => s.id === 'invites')?.emails || [];
+const staffTag = (a) => a.disabled ? h`<span class="tag blocked" title="${a.lockedBy ? 'Khoá bởi ' + a.lockedBy + ' · ' + dt(a.lockedAt) : ''}">Đã khoá</span>` : h`<span class="tag active">Hoạt động</span>`;
+async function autoGrant() {
+  const inv = invites(), hit = S.data.accessRequests.filter((r) => inv.includes(r.email));
+  if (!hit.length) return false;
+  try {
+    await store.batch([
+      ...hit.flatMap((r) => [['set', 'admins', r.id, { email: r.email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }], ['delete', 'accessRequests', r.id, {}]]),
+      ['set', 'settings', 'invites', { emails: inv.filter((e) => !hit.some((r) => r.email === e)) }],
+    ]);
+    for (const r of hit) await log(`Tự cấp quyền nhân viên đã mời: ${r.email}`);
+    return true;
+  } catch { return false; }
 }
 async function log(action) { try { await store.set('auditLog', uid(), { action, by: S.user.email, at: NOW }); } catch { /* rules not published */ } }
 async function run(fn, done) {
@@ -317,12 +342,13 @@ const VIEW = {
     const m = S.data.admins.find((a) => a.id === S.member);
     if (m) {
       const p = m.perms || DEFAULT_PERMS;
-      return h`<div class="row">${btn('back', '', '‹ Quay lại')}</div><div class="card row"><b>${m.email}</b><span class="mut">Admin phụ</span><span class="sp"></span>${btn('sendreset', m.id, 'Gửi link đặt mật khẩu')}${btn('revoke', m.id, 'Thu hồi quyền', 'bad')}</div>
+      return h`<div class="row">${btn('back', '', '‹ Quay lại')}</div><div class="card row"><b>${m.email}</b><span class="mut">Admin phụ</span>${staffTag(m)}<span class="sp"></span>${btn('sendreset', m.id, 'Đặt lại mật khẩu')}${btn('lockstaff', m.id, m.disabled ? 'Mở khoá' : 'Khoá', m.disabled ? '' : 'bad')}${btn('revoke', m.id, 'Thu hồi quyền', 'bad')}</div>
       <form class="card" data-form="perms"><h2>Quyền được dùng</h2>${Object.entries(MATRIX).map(([sec, acts]) => h`<div class="row" style="padding:9px 0;border-top:1px solid var(--soft)"><b style="width:110px">${PAGES.find((x) => x[0] === sec)[1]}</b>${Object.entries(acts).map(([a, t]) => h`<label class="row"><input type="checkbox" name="${sec}.${a}" ${p[sec]?.[a] ? 'checked' : ''}>${t}</label>`)}</div>`)}<p class="mut">Tắt "Xem" sẽ ẩn mục và tắt mọi quyền trong mục. Quyền này ẩn/hiện nút trên trang; muốn chặn cả ở máy chủ cần siết Firestore Rules.</p><button class="btn pri">Lưu quyền</button></form>`;
     }
     return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${r.email}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
+    ${invites().map((e) => h`<div class="card row"><b>Đang chờ</b><span>${e}</span><span class="mut">Đã gửi link đặt mật khẩu — nhân viên đăng nhập 1 lần là tự được cấp quyền</span><span class="sp"></span>${btn('resendinvite', e, 'Gửi lại link')}${btn('cancelinvite', e, 'Huỷ mời', 'bad')}</div>`)}
     <div class="row"><span class="mut">Super Admin cố định: ${SUPERS.join(', ')}</span><span class="sp"></span>${btn('staff', '', '+ Thêm nhân viên', 'pri')}</div>
-    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${a.email || a.id}</td><td>${a.role === 'superadmin' ? 'Super Admin' : 'Admin phụ'}</td><td>${a.role !== 'superadmin' && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
+    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Trạng thái'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${a.email || a.id}</td><td>${a.role === 'superadmin' ? 'Super Admin' : 'Admin phụ'}</td><td>${staffTag(a)}</td><td>${a.role !== 'superadmin' && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('sendreset', a.id, 'Đặt lại MK')}${btn('lockstaff', a.id, a.disabled ? 'Mở khoá' : 'Khoá', a.disabled ? '' : 'bad')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
   },
   templates() {
     const text = S.data.settings.find((s) => s.id === 'template')?.text || TPL;
@@ -591,9 +617,37 @@ const ACT = {
   dismiss: (id) => run(() => store.del('accessRequests', id), 'Đã bỏ qua yêu cầu'),
   revoke: (id) => confirmDlg('Thu hồi quyền Admin?', (byId('admins', id).email || id) + ' sẽ không vào được trang quản trị nữa.', 'Thu hồi quyền', () => { S.member = null; run(() => store.del('admins', id), 'Đã thu hồi quyền'); }),
   staff: () => open({ title: 'Thêm nhân viên', ok: 'Tạo và gửi link', body: h`${field('Email đăng nhập', 'email', '', 'type="email" required')}<p class="mut">Hệ thống gửi link đặt mật khẩu và xác minh email. Admin không biết mật khẩu.</p>`,
-    submit: (v) => run(async () => { const email = v.email.trim().toLowerCase(); const id = await store.createAccount(email); await store.set('admins', id, { email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }); }, 'Đã tạo tài khoản và gửi link') }),
-  sendreset: (id) => store.reset(byId('admins', id).email).then(() => toast('Đã gửi link đặt mật khẩu')).catch(() => toast('Không gửi được email.')),
-  pass: () => open({ title: 'Đổi mật khẩu', ok: 'Đổi mật khẩu', body: h`${field('Mật khẩu hiện tại', 'old', '', 'type="password" required')}${field('Mật khẩu mới (tối thiểu 8 ký tự)', 'next', '', 'type="password" minlength="8" required')}<p class="mut">Tài khoản đăng nhập bằng Google đổi mật khẩu tại Google.</p>`, submit: (v) => run(() => store.changePassword(v.old, v.next), 'Đã đổi mật khẩu') }),
+    submit: (v) => { let msg = ''; run(async () => {
+      const email = v.email.trim().toLowerCase();
+      if (SUPERS.includes(email)) throw new Error('Email này là Super Admin cố định.');
+      const old = S.data.admins.find((a) => String(a.email || '').toLowerCase() === email);
+      if (old) throw new Error(old.disabled ? 'Email này đã là nhân viên (đang bị khoá) — bấm "Mở khoá".' : 'Email này đã là nhân viên.');
+      const id = await store.createAccount(email);
+      if (id) { await store.set('admins', id, { email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }); msg = `Đã tạo tài khoản ${email} và gửi link`; return; }
+      // Email đã có tài khoản Firebase (thường là nhân viên cũ đã bị thu hồi) → không tạo lại, chỉ cấp quyền.
+      const req = S.data.accessRequests.find((r) => r.email === email);
+      if (req) { await store.set('admins', req.id, { email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }); await store.del('accessRequests', req.id); msg = `${email} đã có tài khoản — đã cấp quyền lại`; return; }
+      await store.reset(email);
+      await store.set('settings', 'invites', { emails: [...new Set([...invites(), email])] });
+      msg = `${email} đã có tài khoản — đã gửi link đặt mật khẩu, nhân viên đăng nhập 1 lần là tự được cấp quyền`;
+    }, () => msg); } }),
+  sendreset: (id) => { const email = byId('admins', id).email; confirmDlg('Đặt lại mật khẩu?', `Gửi link đặt mật khẩu mới tới ${email}. Nhân viên tự đặt mật khẩu mới qua email, Admin không biết mật khẩu.`, 'Gửi link', () => run(() => store.reset(email), `Đã gửi link đặt lại mật khẩu cho ${email}`), 'pri'); },
+  lockstaff: (id) => { const a = byId('admins', id), email = a.email || id; a.disabled
+    ? run(() => store.update('admins', id, { disabled: false, lockedAt: null, lockedBy: null }), `Đã mở khoá nhân viên ${email}`)
+    : confirmDlg('Khoá nhân viên?', `${email} sẽ bị đăng xuất và không vào được trang quản trị cho tới khi mở khoá. Phân quyền được giữ nguyên.`, 'Khoá', () => run(() => store.update('admins', id, { disabled: true, lockedAt: NOW, lockedBy: S.user.email }), `Đã khoá nhân viên ${email}`)); },
+  resendinvite: (e) => run(() => store.reset(e), `Đã gửi lại link đặt mật khẩu cho ${e}`),
+  cancelinvite: (e) => run(() => store.set('settings', 'invites', { emails: invites().filter((x) => x !== e) }), `Đã huỷ lời mời ${e}`),
+  pass: () => open({ title: 'Đổi mật khẩu', ok: 'Đổi mật khẩu', body: h`${field('Mật khẩu hiện tại', 'old', '', 'type="password" required')}${field('Mật khẩu mới (tối thiểu 8 ký tự)', 'next', '', 'type="password" minlength="8" autocomplete="new-password" required')}${field('Nhập lại mật khẩu mới', 'again', '', 'type="password" minlength="8" autocomplete="new-password" required')}<p class="mut">Tài khoản đăng nhập bằng Google đổi mật khẩu tại Google. Quên mật khẩu hiện tại: Thoát → "Quên mật khẩu".</p>`,
+    submit: (v) => run(async () => {
+      if (v.next !== v.again) throw new Error('Hai lần nhập mật khẩu mới không khớp.');
+      if (v.next === v.old) throw new Error('Mật khẩu mới phải khác mật khẩu hiện tại.');
+      try { await store.changePassword(v.old, v.next); } catch (e) {
+        if (/invalid-credential|wrong-password/.test(e?.code)) throw new Error('Mật khẩu hiện tại không đúng.');
+        if (/weak-password/.test(e?.code)) throw new Error('Mật khẩu mới quá yếu.');
+        if (/too-many-requests/.test(e?.code)) throw new Error('Thử sai quá nhiều lần, hãy đợi ít phút.');
+        throw e;
+      }
+    }, 'Đã đổi mật khẩu') }),
   backup: () => { const { accessRequests, ...d } = S.data; download(`anti-ai-photo-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), exportedBy: S.user.email, ...d }, null, 2), 'application/json'); toast('Đã sao lưu JSON (hãy cất ở nơi riêng tư).'); },
 };
 
@@ -640,7 +694,8 @@ store.watchAuth(async (user) => {
     if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase())) Object.assign(S, { admin: true, sup: true });
     else {
       const a = await store.get('admins', user.uid).catch(() => null);
-      if (a) Object.assign(S, { admin: true, sup: a.role === 'superadmin', perms: a.perms || DEFAULT_PERMS });
+      if (a?.disabled) S.err = `Tài khoản ${user.email} đã bị khoá. Hãy liên hệ Super Admin.`;
+      else if (a) Object.assign(S, { admin: true, sup: a.role === 'superadmin', perms: a.perms || DEFAULT_PERMS });
       else {
         S.err = `Tài khoản ${user.email} chưa được cấp quyền Admin. Hãy báo Super Admin.`;
         if (user.emailVerified) await store.set('accessRequests', user.uid, { email: String(user.email).toLowerCase(), lastLoginAt: NOW }).catch(() => {});
