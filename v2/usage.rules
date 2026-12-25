@@ -1,0 +1,36 @@
+// Chèn sau v2/firestore-additions.rules, bên trong match /databases/{database}/documents.
+// Giữ nguyên quyền của licenses, trials, payments và các collection đang dùng.
+match /licenseUsage/{key} {
+  function validUsage(m) {
+    let k = getAfter(/databases/$(database)/documents/licenses/$(key)).data;
+    return key.matches('^AAP-HR-V3-[A-Z0-9_-]{1,30}$')
+      && m.keys().hasOnly(['balanceMs','startedMs','untilMs','revision'])
+      && m.balanceMs is int && m.balanceMs >= 0 && m.balanceMs <= 315360000000
+      && m.startedMs is int && m.untilMs is int && m.revision is int
+      && k.key == key && k.isLifetime == false && k.maxDevices == 1
+      && k.updatedAt == request.time && k.expiresAt.toMillis() == m.untilMs
+      && ((m.startedMs == 0 && m.untilMs == 0)
+        || (k.status == 'active' && m.balanceMs > 0
+          && m.startedMs <= request.time.toMillis()
+          && m.startedMs >= request.time.toMillis() - 30000
+          && m.untilMs == m.startedMs + m.balanceMs));
+  }
+  function sellUsage() {
+    return v2Can('keys','create') || v2Can('customers','hours');
+  }
+  function holdUsage(m) {
+    let k = getAfter(/databases/$(database)/documents/licenses/$(key)).data;
+    return m.startedMs == 0 && m.untilMs == 0 && m.balanceMs <= resource.data.balanceMs
+      && ((v2Can('keys','lock') && (k.status == 'revoked' || resource.data.startedMs == 0))
+        || (v2Can('keys','unbind') && k.boundDevices.size() == 0));
+  }
+  allow read: if v2Admin();
+  allow create: if v2Can('keys','create') && validUsage(request.resource.data)
+    && request.resource.data.revision == 1 && request.resource.data.startedMs == 0
+    && request.resource.data.balanceMs > 0 && request.resource.data.balanceMs % 3600000 == 0;
+  allow update: if validUsage(request.resource.data)
+    && request.resource.data.revision == resource.data.revision + 1
+    && (sellUsage() || holdUsage(request.resource.data));
+  allow delete: if v2Can('keys','delete') && resource.data.balanceMs == 0
+    && !existsAfter(/databases/$(database)/documents/licenses/$(key));
+}
