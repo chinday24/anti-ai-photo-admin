@@ -1,5 +1,3 @@
-// Admin v2 — same Firebase project and same `licenses` / `trials` / `admins` fields as the old page.
-const DEMO = true; // bản demo: chỉ dữ liệu mẫu, không kết nối Firebase thật
 const CFG = {
   projectId: 'gen-lang-client-0253106927',
   appId: '1:640422812802:web:ef3f2442e2fa8ab828a89b',
@@ -23,7 +21,7 @@ const ICON = {
   keys: 'M15 7a4 4 0 1 1-3.5 6L4 20v-3l6-6a4 4 0 0 1 5-4z', customers: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6',
   trials: 'M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9', revenue: 'M3 6h18v12H3zM3 10h18', sales: 'M5 20V10M12 20V4M19 20v-7',
   pricing: 'M3 12V4h8l10 10-7 7zM7.5 8h.01', perms: 'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z', templates: 'M4 5h16v11H9l-5 4z', logs: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
-  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4', unlock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8-1', trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14', msg: 'M4 5h16v11H9l-5 4z', unbind: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4', unlock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8-1', trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14', msg: 'M4 5h16v11H9l-5 4z', unbind: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
 };
 const ic = (n) => h`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[n]}"/></svg>`;
 
@@ -49,7 +47,7 @@ const S = {
 const can = (sec, act = 'view') => S.sup || Boolean(S.perms?.[sec]?.[act]);
 const allowed = (p) => ['perms', 'logs'].includes(p) ? S.sup : p === 'sales' ? can('revenue') : can(p);
 
-/* ---------- storage: Firebase, or in-memory demo ---------- */
+/* ---------- storage: Firebase ---------- */
 const NOW = { __now: true };
 const TS = (ms) => (ms == null ? null : { __ts: ms });
 let store;
@@ -58,10 +56,11 @@ async function firebaseStore() {
   const base = 'https://www.gstatic.com/firebasejs/11.6.1/';
   const [A, au, F] = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map((f) => import(base + f)));
   const app = A.initializeApp(CFG), auth = au.getAuth(app), db = F.getFirestore(app, DB_ID);
+  await au.setPersistence(auth,au.browserSessionPersistence);
   const enc = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v?.__now ? F.serverTimestamp() : v?.__ts !== undefined ? F.Timestamp.fromMillis(v.__ts) : v]));
   const dec = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v.toMillis === 'function' ? v.toMillis() : v]));
   return {
-    list: async (c, max = 500) => (await F.getDocs(F.query(F.collection(db, c), F.limit(max)))).docs.map((d) => ({ id: d.id, ...dec(d.data()) })),
+    list: async (c, max = 5000) => (await F.getDocs(F.query(F.collection(db, c), F.limit(max)))).docs.map((d) => ({ id: d.id, ...dec(d.data()) })),
     get: async (c, id) => { const s = await F.getDoc(F.doc(db, c, id)); return s.exists() ? { id, ...dec(s.data()) } : null; },
     set: (c, id, o) => F.setDoc(F.doc(db, c, id), enc(o)),
     update: (c, id, o) => F.updateDoc(F.doc(db, c, id), enc(o)),
@@ -83,32 +82,6 @@ async function firebaseStore() {
         return r.user.uid;
       } finally { await A.deleteApp(second); }
     },
-  };
-}
-
-function demoStore() {
-  const now = Date.now(), db = {};
-  const col = (c) => (db[c] ||= new Map());
-  const dec = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v?.__now ? Date.now() : v?.__ts !== undefined ? v.__ts : v]));
-  const put = (c, id, o) => col(c).set(id, { id, ...o });
-  [['DEMO-9H7A-KQ4F-L1N2', 'Studio Minh Anh', 32, 2, ['DEMO-CPU-1000']], ['DEMO-7J3D-MN8B-W6TY', 'Ảnh cưới Ánh Dương', 3, 1, ['DEMO-CPU-1004']], ['DEMO-2K4R-CT8Z-N6MA', 'Photo Lan Chi', -3, 1, ['DEMO-CPU-1008']], ['DEMO-8P5C-RT2N-V7HF', 'Studio Mộc', 90, 3, ['DEMO-CPU-1012', 'DEMO-CPU-1013']], ['DEMO-4M2N-PP7Q-X8ZK', 'Happy Photo', 200, 1, []]]
-    .forEach(([k, label, d, max, dev], i) => put('licenses', k, { key: k, label, status: 'active', isLifetime: false, expiresAt: now + d * DAY, durationDays: 30, maxDevices: max, boundDevices: dev, lastUsedAt: dev.length ? now - (i + 1) * HOUR : null, createdAt: now - (20 - i) * DAY }));
-  [['DEMO-PC-0001', 0.7, false], ['DEMO-PC-0002', -5, false], ['DEMO-PC-0003', 1, true]].forEach(([m, x, b]) => put('trials', m, { machineId: m, cpuLabel: 'CPU mẫu', startedAt: now - HOUR, expiresAt: now + x * HOUR, blocked: b }));
-  [['1h', 'Gói 1 giờ', 1, 5000], ['1d', 'Gói 1 ngày', 24, 50000], ['7d', 'Gói 7 ngày', 168, 200000], ['30d', 'Gói 30 ngày', 720, 450000], ['90d', 'Gói 90 ngày', 2160, 1000000], ['life', 'Vĩnh viễn', 0, 1200000]].forEach(([id, name, hours, price]) => put('plans', id, { name, hours, price }));
-  put('admins', 'nv1', { email: 'nhanvien@example.test', role: 'admin', perms: structuredClone(DEFAULT_PERMS) });
-  put('payments', 'p1', { key: 'DEMO-9H7A-KQ4F-L1N2', customer: 'Studio Minh Anh', hours: 720, amount: 450000, lifetime: false, byEmail: 'nhanvien@example.test', at: now - DAY });
-  put('accessRequests', 'u9', { email: 'yeucau@example.test', lastLoginAt: now - HOUR });
-  let cb;
-  return {
-    list: async (c) => [...col(c).values()].map((x) => structuredClone(x)),
-    get: async (c, id) => structuredClone(col(c).get(id) || null),
-    set: async (c, id, o) => put(c, id, dec(o)),
-    update: async (c, id, o) => put(c, id, { ...col(c).get(id), ...dec(o) }),
-    del: async (c, id) => col(c).delete(id),
-    batch: async (ops) => ops.forEach(([op, c, id, o]) => put(c, id, op === 'set' ? dec(o) : { ...col(c).get(id), ...dec(o) })),
-    watchAuth: (f) => { cb = f; f({ uid: 'demo', email: 'admin@example.test', emailVerified: true }); },
-    signIn: async () => cb({ uid: 'demo', email: 'admin@example.test', emailVerified: true }), google: async () => cb({ uid: 'demo', email: 'admin@example.test', emailVerified: true }),
-    reset: async () => {}, signOut: async () => cb(null), changePassword: async () => {}, createAccount: async () => 'demo-' + Date.now(),
   };
 }
 
@@ -148,46 +121,7 @@ const message = (k) => (S.data.settings.find((s) => s.id === 'template')?.text |
   .replaceAll('{key}', k.key).replaceAll('{customer}', k.label || '').replaceAll('{duration}', k.isLifetime ? 'Vĩnh viễn' : 'đến ' + dt(k.expiresAt)).replaceAll('{devices}', k.maxDevices || 1);
 
 /* ---------- hours <-> money, from the price list ---------- */
-const DEFAULT_PLANS = [['1h', 'Gói 1 giờ', 1, 5000], ['1d', 'Gói 1 ngày', 24, 50000], ['7d', 'Gói 7 ngày', 168, 200000], ['30d', 'Gói 30 ngày', 720, 450000], ['90d', 'Gói 90 ngày', 2160, 1000000], ['life', 'Vĩnh viễn', 0, 1250000]];
 const MAXH = 87600;
-const timed = () => S.data.plans.filter((p) => p.hours > 0 && p.price > 0);
-// thứ tự đã lưu; gói chưa có thứ tự được chèn theo thời hạn (Vĩnh viễn cuối)
-const span = (p) => p.hours || 9e9;
-function sortedPlans() {
-  const list = S.data.plans.filter((p) => p.order !== undefined).sort((a, b) => a.order - b.order);
-  S.data.plans.filter((p) => p.order === undefined).sort((a, b) => span(a) - span(b) || a.price - b.price).forEach((p) => { const i = list.findIndex((x) => span(x) > span(p)); list.splice(i < 0 ? list.length : i, 0, p); });
-  return list;
-}
-// gói rẻ hơn một gói ngắn hơn thường là nhập nhầm: nó kéo tiền của mọi số giờ xuống
-const oddPrice = (p) => p.price > 0 && S.data.plans.some((q) => q.id !== p.id && q.hours > 0 && q.hours <= span(p) && q.price > p.price);
-// "1 × Gói 1 ngày + 2 × Gói 1 giờ" cho số giờ gõ tay
-function combo(hours) {
-  const t = costTable(), used = {};
-  for (let i = hours; i > 0;) { const p = timed().find((x) => t[i] === t[Math.max(0, i - x.hours)] + x.price); if (!p) return ''; used[p.name] = (used[p.name] || 0) + 1; i = Math.max(0, i - p.hours); }
-  return Object.entries(used).map(([n, c]) => `${c} × ${n}`).join(' + ');
-}
-async function saveOrder(list) {
-  await store.batch(list.map((p, i) => ['update', 'plans', p.id, { order: i }])).catch((e) => { throw e?.code === 'permission-denied' ? new Error('Chưa lưu được thứ tự: cần Publish Rules mới.') : e; });
-}
-const lifePlan = () => S.data.plans.find((p) => p.hours === 0 && p.price > 0);
-let costCache = [null, null];
-// cheapest combination of plans that covers at least h hours
-function costTable() {
-  const plans = timed(), sig = plans.map((p) => p.hours + ':' + p.price).join();
-  if (costCache[0] !== sig) {
-    const t = new Array(MAXH + 1).fill(Infinity); t[0] = 0;
-    for (let i = 1; i <= MAXH; i++) for (const p of plans) t[i] = Math.min(t[i], t[Math.max(0, i - p.hours)] + p.price);
-    costCache = [sig, t];
-  }
-  return costCache[1];
-}
-const priceFor = (hours) => timed().length && hours >= 1 ? costTable()[Math.min(MAXH, hours)] : 0;
-function hoursFor(amount) {
-  if (!timed().length) return 0;
-  const t = costTable(); let lo = 0, hi = MAXH;
-  while (lo < hi) { const m = Math.ceil((lo + hi) / 2); if (t[m] <= amount) lo = m; else hi = m - 1; }
-  return lo;
-}
 const digits = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
 const num = (n) => (n ? n.toLocaleString('vi-VN') : '');
 
@@ -198,8 +132,8 @@ async function load(silent) {
   if (can('revenue') || can('keys', 'delete')) want.push('payments');
   if (S.sup) want.push('admins', 'accessRequests', 'auditLog', 'priceHistory', 'payments');
   const cols = [...new Set(want)];
-  const res = await Promise.allSettled(cols.map((c) => store.list(c)));
-  S.missing = []; S.err = '';
+  const currentUser=S.user; const res = await Promise.allSettled(cols.map((c) => store.list(c)));
+  if(currentUser!==S.user)return; S.missing = []; S.err = '';
   res.forEach((r, i) => {
     if (r.status === 'fulfilled') S.data[cols[i]] = r.value;
     else if (['licenses', 'trials', 'admins'].includes(cols[i])) S.err = `Không đọc được "${cols[i]}": ${r.reason?.message || r.reason}`;
@@ -216,10 +150,6 @@ async function run(fn, done) {
   catch (e) { toast('Lỗi: ' + (e?.message || e)); }
   finally { S.busy = false; render(); }
 }
-// lần cộng giờ gần nhất chưa hoàn tác của một key
-const lastPay = (key) => S.data.payments.filter((p) => p.key === key && !p.refunded && (p.hours > 0 || p.lifetime)).sort((a, b) => b.at - a.at)[0];
-// key của khách có lần cộng giờ mới nhất chưa hoàn
-const lastKey = (c) => c.keys.filter((k) => lastPay(k.key)).sort((a, b) => lastPay(b.key).at - lastPay(a.key).at)[0];
 const payOp = (p) => ['set', 'payments', uid(), { ...p, by: S.user.uid, byEmail: S.user.email, at: NOW, refunded: false }];
 function csv(name, rows) {
   const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
@@ -232,37 +162,12 @@ function download(name, text, type) {
 }
 
 /* ---------- list filtering / sorting ---------- */
-// SortHeader dùng chung cho mọi bảng: S.sort[bảng] = [cột, 1 | -1]. Mỗi bảng chỉ có một cột đang xếp.
-const paidBy = (c) => S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0);
-const hoursOf = (p) => p.lifetime ? Infinity : p.hours || 0;
-const span0 = (p) => p.hours || Infinity; // Vĩnh viễn dài nhất
-const SORT = {
-  keys: { key: (k) => k.key, cust: (k) => k.label || '', exp: (k) => k.isLifetime ? Infinity : k.expiresAt || 0, dev: (k) => (k.boundDevices || []).length, state: (k) => STATE_TEXT[health(k)] },
-  cust: { name: (c) => c.name, contact: (c) => c.contact || '', keys: (c) => c.keys.length, paid: (c) => paidBy(c) },
-  trials: { machine: (t) => t.machineId || t.id, exp: (t) => t.expiresAt || 0, state: (t) => STATE_TEXT[trialState(t)] },
-  revenue: { at: (p) => p.at, cust: (p) => p.customer || '', key: (p) => p.key, kind: (p) => kind(p), hours: hoursOf, amount: (p) => p.amount, by: (p) => p.byEmail },
-  sales: { rank: (r) => r.rank, by: (r) => r.email, n: (r) => r.n, hours: (r) => r.h, amount: (r) => r.a },
-  plans: { order: (p) => p.pos, name: (p) => p.name, hours: span0, price: (p) => p.price },
-  prices: { at: (p) => p.at, name: (p) => p.name, from: (p) => p.from, to: (p) => p.to, by: (p) => p.by },
-  admins: { email: (a) => a.email || a.id, role: (a) => a.role || '' },
-  logs: { at: (l) => l.at, action: (l) => l.action, by: (l) => l.by },
-  bought: { at: (p) => p.at, key: (p) => p.key, kind: (p) => kind(p), hours: hoursOf, amount: (p) => p.amount, by: (p) => p.byEmail },
-  ckeys: { key: (k) => k.key, exp: (k) => k.isLifetime ? Infinity : k.expiresAt || 0, dev: (k) => (k.boundDevices || []).length, state: (k) => STATE_TEXT[health(k)] },
-  sale: { at: (p) => p.at, type: (p) => saleType(p), len: hoursOf, cust: (p) => p.customer || '', key: (p) => p.key, amount: (p) => p.amount },
-};
-function sorted(table, list) {
-  const [col, dir] = S.sort[table] || [], get = SORT[table][col];
-  if (!get) return list;
-  return [...list].sort((a, b) => {
-    const x = get(a), y = get(b);
-    return dir * (typeof x === 'number' ? (x === y ? 0 : x - y) : String(x).localeCompare(String(y), undefined, { numeric: true }));
-  });
+function sorted(list, getters) {
+  const [col, dir] = S.sort[S.page] || [];
+  const g = getters[col];
+  return g ? [...list].sort((a, b) => { const x = g(a), y = g(b); return (typeof x === 'string' ? x.localeCompare(y, 'vi') : x - y) * dir; }) : list;
 }
-const th = (label, id, style = '') => {
-  if (!id) return h`<th style="${style}">${label}</th>`;
-  const [table, col] = id.split('.'), [on, dir] = S.sort[table] || [], state = on === col ? (dir > 0 ? 'asc' : 'desc') : '';
-  return h`<th style="${style}" aria-sort="${state === 'asc' ? 'ascending' : state === 'desc' ? 'descending' : 'none'}"><button type="button" class="sorth ${state}" data-act="sort" data-id="${id}">${label}<svg width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path class="u" d="M4 0l4 5H0z"/><path class="d" d="M4 13L0 8h8z"/></svg></button></th>`;
-};
+const th = (label, col) => col ? h`<th data-act="sort" data-id="${col}">${label} ↕</th>` : h`<th>${label}</th>`;
 const sel = (name, label, opts) => h`<select data-f="${name}" aria-label="${label}">${opts.map(([v, t]) => h`<option value="${v}" ${S.f[name] === v ? 'selected' : ''}>${label}: ${t}</option>`)}</select>`;
 const stat = (label, value, color) => h`<div class="card stat" style="--c:${color || 'var(--ac)'}"><span class="mut">${label}</span><b>${value}</b></div>`;
 const chips = (items) => h`<div class="row">${items.map(([v, t, n]) => h`<button class="btn chip ${(S.f.state || '') === v ? 'on' : ''}" data-act="chip" data-id="${v}">${t} ${n}</button>`)}</div>`;
@@ -282,7 +187,7 @@ function keyList() {
     if (S.f.exp && (k.isLifetime || d <= 0 || d > Number(S.f.exp) * DAY)) return false;
     return match(k.key, k.label, ...(k.boundDevices || []));
   });
-  return sorted('keys', list);
+  return sorted(list, { key: (k) => k.key, cust: (k) => k.label || '', exp: (k) => k.isLifetime ? 9e15 : k.expiresAt || 0, dev: (k) => (k.boundDevices || []).length, state: (k) => health(k) });
 }
 
 /* ---------- pages ---------- */
@@ -294,7 +199,7 @@ const VIEW = {
     <div class="row">${chips([['', 'Tất cả', all.length], ['active', 'Hoạt động', n('active') + n('expiring')], ['expiring', 'Sắp hết hạn', n('expiring')], ['expired', 'Hết hạn', n('expired')], ['revoked', 'Đã khoá', n('revoked')]])}<span class="sp"></span>${can('keys', 'create') && btn('new', '', '+ Tạo License Key', 'pri')}</div>
     <div class="row">${search('Tìm KEY, khách hàng hoặc mã CPU')}${sel('cust', 'Khách', [['', 'Tất cả'], ...customers().map((c) => [c.id, c.name])])}${sel('dev', 'Thiết bị', [['', 'Tất cả'], ['none', 'Chưa gắn'], ['full', 'Đã đủ máy']])}${sel('exp', 'Hết hạn', [['', 'Mọi lúc'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${btn('clear', '', 'Xoá lọc', 'bad')}</div>
     <div class="row"><span class="mut">Hiển thị ${list.length} / ${all.length} KEY · Đã chọn ${S.sel.size}</span><span class="sp"></span>${btn('hide', '', S.hide ? 'Hiện mã KEY' : 'Ẩn mã KEY')}${can('keys', 'export') && btn('xkeys', '', 'Xuất Excel', 'ok')}${can('keys', 'lock') && btn('bulk', '', 'Khoá hàng loạt', '', !S.sel.size)}</div>
-    ${table([h`<th><input type="checkbox" data-act="all" aria-label="Chọn tất cả" ${list.length && list.every((k) => S.sel.has(k.id)) ? 'checked' : ''}></th>`, th('Mã KEY', 'keys.key'), th('Khách hàng', 'keys.cust'), th('Thời hạn', 'keys.exp'), th('Thiết bị', 'keys.dev'), th('Trạng thái', 'keys.state'), th('Thao tác')], list.map((k, i) => {
+    ${table([h`<th><input type="checkbox" data-act="all" aria-label="Chọn tất cả" ${list.length && list.every((k) => S.sel.has(k.id)) ? 'checked' : ''}></th>`, th('Mã KEY', 'key'), th('Khách hàng', 'cust'), th('Thời hạn', 'exp'), th('Thiết bị', 'dev'), th('Trạng thái', 'state'), th('Thao tác')], list.map((k, i) => {
       const dev = k.boundDevices || [], hs = health(k);
       return h`<tr><td><input type="checkbox" data-act="pick" data-id="${k.id}" aria-label="Chọn" ${S.sel.has(k.id) ? 'checked' : ''}></td>
       <td><b>${S.hide ? k.key.slice(0, 4) + '-••••-••••' : k.key}</b><div class="row"><span class="mut">#${i + 1}</span>${btn('copykey', k.id, 'Chép')}</div></td>
@@ -302,21 +207,21 @@ const VIEW = {
       <td>${k.isLifetime ? 'Vĩnh viễn' : h`${dt(k.expiresAt)}<div class="mut">${left(k.expiresAt || 0)}</div>`}</td>
       <td>${dev.length}/${k.maxDevices || 1} máy<div>${dev[0] && h`<span class="dev">${dev[0]}${dev.length > 1 ? ` +${dev.length - 1}` : ''}</span>`}</div>${k.lastUsedAt && h`<div class="mut">Gần nhất: ${dt(k.lastUsedAt)}</div>`}</td>
       <td><span class="tag ${hs}">● ${STATE_TEXT[hs]}</span></td>
-      <td><div class="row" style="flex-wrap:nowrap">${can('keys', 'create') && btn('renew', k.id, '+ Gia hạn', 'pri', k.isLifetime)}${S.sup && ibtn('undo', k.id, 'undo', 'Hoàn tác lần gia hạn gần nhất (bấm nhầm)', '', !lastPay(k.key))}${can('templates') && ibtn('msg', k.id, 'msg', 'Chép tin nhắn gửi khách')}${can('keys', 'unbind') && ibtn('unbind', k.id, 'unbind', 'Gỡ máy khỏi KEY', '', !dev.length)}${can('keys', 'lock') && ibtn('lock', k.id, k.status === 'revoked' ? 'unlock' : 'lock', k.status === 'revoked' ? 'Mở khoá KEY' : 'Khoá KEY', k.status === 'revoked' ? 'ok' : 'warn')}${can('keys', 'delete') && ibtn('delkey', k.id, 'trash', 'Xoá KEY (chỉ khi chưa gắn máy, chưa có khoản thu)', 'bad', dev.length > 0 || paidFor(k.key))}</div></td></tr>`;
+      <td><div class="row" style="flex-wrap:nowrap">${can('keys', 'create') && btn('renew', k.id, '+ Gia hạn', 'pri', k.isLifetime)}${can('templates') && ibtn('msg', k.id, 'msg', 'Chép tin nhắn gửi khách')}${can('keys', 'unbind') && ibtn('unbind', k.id, 'unbind', 'Gỡ máy khỏi KEY', '', !dev.length)}${can('keys', 'lock') && ibtn('lock', k.id, k.status === 'revoked' ? 'unlock' : 'lock', k.status === 'revoked' ? 'Mở khoá KEY' : 'Khoá KEY', k.status === 'revoked' ? 'ok' : 'warn')}${can('keys', 'delete') && ibtn('delkey', k.id, 'trash', 'Xoá KEY (chỉ khi chưa gắn máy, chưa có khoản thu)', 'bad', dev.length > 0 || paidFor(k.key))}</div></td></tr>`;
     }))}`;
   },
   customers() {
     const list = customers().filter((c) => match(c.name, c.code, c.contact, ...c.keys.map((k) => k.key)) && (!S.f.nk || (S.f.nk === '1' ? c.keys.length === 1 : c.keys.length > 1)));
     return h`<div class="row">${search('Tìm tên, mã KH, liên hệ, mã KEY')}${sel('nk', 'Số KEY', [['', 'Tất cả'], ['1', '1 KEY'], ['2', 'Từ 2 KEY']])}${can('customers', 'edit') && btn('cust', '', '+ Thêm khách', 'pri')}${can('customers', 'export') && btn('xcust', '', 'Xuất Excel', 'ok')}</div>
-    ${table([th('Khách hàng', 'cust.name'), th('Liên hệ', 'cust.contact'), th('KEY', 'cust.keys'), th('Đã thu', can('revenue') && 'cust.paid'), th('Thao tác')], sorted('cust', list).map((c) => h`<tr><td>${c.pinned ? '★ ' : ''}<b>${c.name}</b><div class="mut">${c.code}</div></td><td>${c.contact || '—'}</td><td>${c.keys.length} KEY</td><td>${can('revenue') ? money(S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0)) : '—'}</td>
-    <td><div class="row">${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', 'pri', !c.keys.length)}${S.sup && btn('cundo', c.id, '↶ Hoàn cộng giờ', 'warn', !lastKey(c))}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ ghim' : 'Ghim')}`}</div></td></tr>`))}`;
+    ${table([th('Khách hàng'), th('Liên hệ'), th('KEY'), th('Đã thu'), th('Thao tác')], list.map((c) => h`<tr><td>${c.pinned ? '★ ' : ''}<b>${c.name}</b><div class="mut">${c.code}</div></td><td>${c.contact || '—'}</td><td>${c.keys.length} KEY</td><td>${can('revenue') ? money(S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0)) : '—'}</td>
+    <td><div class="row">${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', 'pri', !c.keys.length)}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ ghim' : 'Ghim')}`}</div></td></tr>`))}`;
   },
   trials() {
     const all = S.data.trials, n = (s) => all.filter((t) => trialState(t) === s).length;
     const list = all.filter((t) => (!S.f.state || trialState(t) === S.f.state) && match(t.machineId || t.id, t.cpuLabel));
     return h`<div class="stats">${stat('Tổng máy', all.length)}${stat('Đang dùng thử', n('active'), 'var(--ok)')}${stat('Đã hết giờ', n('expired'), 'var(--wn)')}${stat('Đã khoá', n('blocked'), 'var(--bad)')}</div>
     ${chips([['', 'Tất cả', all.length], ['active', 'Đang dùng thử', n('active')], ['expired', 'Hết giờ', n('expired')], ['blocked', 'Đã khoá', n('blocked')]])}<div class="row">${search('Tìm theo mã máy hoặc cấu hình')}</div>
-    ${table([th('Máy', 'trials.machine'), th('Hạn', 'trials.exp'), th('Trạng thái', 'trials.state'), th('Thao tác')], sorted('trials', list).map((t) => h`<tr><td><b>${t.machineId || t.id}</b><div class="mut">${t.cpuLabel}</div></td><td>${dt(t.expiresAt)}<div class="mut">${left(t.expiresAt || 0)}</div></td><td><span class="tag ${trialState(t)}">${STATE_TEXT[trialState(t)]}</span></td>
+    ${table([th('Máy'), th('Hạn'), th('Trạng thái'), th('Thao tác')], list.map((t) => h`<tr><td><b>${t.machineId || t.id}</b><div class="mut">${t.cpuLabel}</div></td><td>${dt(t.expiresAt)}<div class="mut">${left(t.expiresAt || 0)}</div></td><td><span class="tag ${trialState(t)}">${STATE_TEXT[trialState(t)]}</span></td>
     <td><div class="row">${can('trials', 'time') && h`${btn('ttime', t.id, 'Thời gian')}${btn('treset', t.id, 'Reset 1h')}`}${can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Tạo KEY', 'pri')}${can('trials', 'lock') && btn('tblock', t.id, t.blocked ? 'Mở khoá' : 'Khoá máy', t.blocked ? 'ok' : 'warn')}${S.sup && btn('tdel', t.id, 'Xoá', 'bad')}</div></td></tr>`))}`;
   },
   revenue() {
@@ -326,19 +231,19 @@ const VIEW = {
     const ok = list.filter((p) => !p.refunded);
     return h`<div class="stats">${stat('Doanh thu đã ghi nhận', money(ok.reduce((a, p) => a + p.amount, 0)))}${stat('Số khoản thu', ok.length, 'var(--ok)')}${stat('Tổng giờ khách đã mua', ok.reduce((a, p) => a + (p.hours || 0), 0) + ' giờ', 'var(--wn)')}${stat('Đã hoàn tiền', money(list.filter((p) => p.refunded).reduce((a, p) => a + p.amount, 0)), 'var(--bad)')}</div>
     <div class="row">${search('Tìm khách, KEY, người thu')}${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}${sel('acc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(mine.map((p) => p.byEmail))].map((e) => [e, e])])}<span class="sp"></span>${btn('xrev', '', 'Xuất Excel', 'ok')}${btn('addpay', '', '+ Ghi nhận khoản thu', 'pri')}</div>
-    ${table([th('Ngày', 'revenue.at'), th('Khách hàng', 'revenue.cust'), th('KEY', 'revenue.key'), th('Loại', 'revenue.kind'), th('Số giờ', 'revenue.hours'), th('Thành tiền', 'revenue.amount'), th('Người thu', 'revenue.by'), th('Thao tác')], sorted('revenue', list).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td>${kind(p)}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${p.refunded ? h`<s>${money(p.amount)}</s> <span class="tag expired">Hoàn tiền</span>` : money(p.amount)}</td><td>${p.byEmail}</td><td>${S.sup && h`<div class="row">${!p.refunded && btn('refund', p.id, 'Hoàn tiền')}${btn('delpay', p.id, 'Xoá khoản thu', 'bad')}</div>`}</td></tr>`))}`;
+    ${table([th('Ngày'), th('Khách hàng'), th('KEY'), th('Loại'), th('Số giờ'), th('Thành tiền'), th('Người thu'), th('Thao tác')], list.map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td>${kind(p)}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${p.refunded ? h`<s>${money(p.amount)}</s> <span class="tag expired">Hoàn tiền</span>` : money(p.amount)}</td><td>${p.byEmail}</td><td>${S.sup && h`<div class="row">${!p.refunded && btn('refund', p.id, 'Hoàn tiền')}${btn('delpay', p.id, 'Xoá khoản thu', 'bad')}</div>`}</td></tr>`))}`;
   },
   sales() {
-    const by = {};
-    S.data.payments.filter((p) => !p.refunded && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month)).forEach((p) => { const r = (by[p.byEmail] ||= { n: 0, h: 0, a: 0, list: [] }); r.n++; r.h += p.hours || 0; r.a += p.amount; r.list.push(p); });
+    const by = Object.create(null);
+    for(const u of [S.user,...(S.sup?S.data.admins:[])])if(u.email)by[u.email]={n:0,h:0,a:0};
+    S.data.payments.filter((p) => !p.refunded && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month)).forEach((p) => { const r = (by[p.byEmail] ||= { n: 0, h: 0, a: 0 }); r.n++; r.h += p.hours || 0; r.a += p.amount; });
     const months = [...new Set(S.data.payments.map((p) => ym(p.at)))].sort().reverse();
-    return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng', 'sales.rank'), th('Người thu', 'sales.by'), th('Số khoản', 'sales.n'), th('Số giờ đã bán', 'sales.hours'), th('Doanh số', 'sales.amount'), th('')], sorted('sales', Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([email, r], i) => ({ ...r, email, rank: i + 1 }))).map((r) => h`<tr><td><b>${r.rank}</b></td><td>${r.email}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('who', r.email, 'Chi tiết')}</td></tr>`))}`;
+    return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng'), th('Người thu'), th('Số khoản'), th('Số giờ đã bán'), th('Doanh số'),th('Thao tác')], Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([e, r], i) => h`<tr><td><b>${i + 1}</b></td><td>${e}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('salesdetail',e,'Chi tiết','pri')}</td></tr>`))}`;
   },
   pricing() {
     return h`<div class="row"><span class="mut">Giá mới chỉ áp dụng cho giao dịch từ lúc lưu.</span><span class="sp"></span>${can('pricing', 'add') && btn('plan', '', '+ Thêm gói', 'pri')}</div>
-    ${can('pricing', 'edit') && (() => { const l = sortedPlans(), i = l.findIndex((p) => p.id === S.pickPlan); return h`<div class="row">${btn('up', S.pickPlan || '', '↑ Lên', '', i <= 0)}${btn('down', S.pickPlan || '', '↓ Xuống', '', i < 0 || i === l.length - 1)}${btn('autosort', '', 'Tự sắp xếp theo thời hạn')}<span class="mut">${i < 0 ? 'Chọn một gói ở cột Thứ tự rồi bấm ↑ ↓.' : `Đang chọn: ${l[i].name}`}</span></div>`; })()}
-    ${table([th('Thứ tự', 'plans.order'), th('Gói', 'plans.name'), th('Thời hạn', 'plans.hours'), th('Giá bán', 'plans.price'), th('Thao tác')], sorted('plans', sortedPlans().map((p, i) => ({ ...p, pos: i + 1 }))).map((p) => h`<tr><td><label class="row" style="flex-wrap:nowrap;cursor:pointer">${can('pricing', 'edit') && h`<input type="radio" name="pickplan" data-act="pickplan" data-id="${p.id}" aria-label="Chọn ${p.name}" ${S.pickPlan === p.id ? 'checked' : ''}>`}<b>${p.pos}</b></label></td><td>${p.name}</td><td>${p.hours ? durText(p.hours) : 'Vĩnh viễn'}</td><td><b>${money(p.price)}</b>${oddPrice(p) && h`<div class="tag expiring" style="white-space:normal">Rẻ hơn gói ngắn hơn, kiểm tra lại</div>`}</td><td><div class="row">${can('pricing', 'edit') && btn('plan', p.id, 'Sửa')}${can('pricing', 'delete') && btn('delplan', p.id, 'Xoá', 'bad')}</div></td></tr>`), 'Chưa có gói giá — bấm "Thêm gói"')}
-    ${S.sup && h`<h2>Lịch sử giá</h2>${table([th('Thời gian', 'prices.at'), th('Gói', 'prices.name'), th('Giá cũ', 'prices.from'), th('Giá mới', 'prices.to'), th('Người sửa', 'prices.by')], sorted('prices', [...S.data.priceHistory].sort((a, b) => b.at - a.at)).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.name}</td><td>${money(p.from)}</td><td>${money(p.to)}</td><td>${p.by}</td></tr>`))}`}`;
+    ${table([th('Gói'), th('Thời hạn'), th('Giá bán'), th('Thao tác')], [...S.data.plans].sort((a, b) => (a.hours || 9e9) - (b.hours || 9e9)).map((p) => h`<tr><td>${p.name}</td><td>${p.hours ? durText(p.hours) : 'Vĩnh viễn'}</td><td><b>${money(p.price)}</b></td><td><div class="row">${can('pricing', 'edit') && btn('plan', p.id, 'Sửa')}${can('pricing', 'delete') && btn('delplan', p.id, 'Xoá', 'bad')}</div></td></tr>`), 'Chưa có gói giá — bấm "Thêm gói"')}
+    ${S.sup && h`<h2>Lịch sử giá</h2>${table([th('Thời gian'), th('Gói'), th('Giá cũ'), th('Giá mới'), th('Người sửa')], [...S.data.priceHistory].sort((a, b) => b.at - a.at).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.name}</td><td>${money(p.from)}</td><td>${money(p.to)}</td><td>${p.by}</td></tr>`))}`}`;
   },
   perms() {
     const m = S.data.admins.find((a) => a.id === S.member);
@@ -349,22 +254,22 @@ const VIEW = {
     }
     return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${r.email}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
     <div class="row"><span class="mut">Super Admin cố định: ${SUPERS.join(', ')}</span><span class="sp"></span>${btn('staff', '', '+ Thêm nhân viên', 'pri')}</div>
-    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${a.email || a.id}</td><td>${a.role === 'superadmin' ? 'Super Admin' : 'Admin phụ'}</td><td>${a.role !== 'superadmin' && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
+    ${table([th('Tài khoản'), th('Vai trò'), th('Thao tác')], S.data.admins.map((a) => h`<tr><td>${a.email || a.id}</td><td>${a.role === 'superadmin' ? 'Super Admin' : 'Admin phụ'}</td><td>${a.role !== 'superadmin' && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
   },
   templates() {
     const text = S.data.settings.find((s) => s.id === 'template')?.text || TPL;
-    const sample = { key: 'AAP-ABCD-EFGH-JKLM', label: 'Khách hàng mẫu', isLifetime: false, expiresAt: Date.now() + 30 * DAY, maxDevices: 1 };
+    const sample = S.data.licenses[0];
     return h`<div class="stats"><form class="card" data-form="tpl"><h2>Mẫu tin nhắn</h2><textarea class="tpl" name="text" ${can('templates', 'edit') ? '' : 'readonly'}>${text}</textarea><p class="mut">Biến: {key} {customer} {duration} {devices}</p>${can('templates', 'edit') && h`<div class="row"><button class="btn pri">Lưu mẫu</button><button type="button" class="btn" data-act="tplreset">Khôi phục mặc định</button></div>`}</form>
-    <div class="card"><h2>Xem trước</h2><pre>${message(sample)}</pre></div></div>`;
+    <div class="card"><h2>Xem trước</h2><pre>${sample ? message(sample) : text}</pre></div></div>`;
   },
   logs() {
     const since = S.f.days ? Date.now() - Number(S.f.days) * DAY : 0;
-    return h`<div class="row">${search('Tìm hành động, tài khoản')}${sel('days', 'Thời gian', [['', 'Tất cả'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${sel('lacc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(S.data.auditLog.map((l) => l.by))].map((e) => [e, e])])}</div>${table([th('Thời gian', 'logs.at'), th('Hoạt động', 'logs.action'), th('Tài khoản', 'logs.by')], sorted('logs', S.data.auditLog.filter((l) => l.at >= since && (!S.f.lacc || l.by === S.f.lacc) && match(l.action, l.by)).sort((a, b) => b.at - a.at)).slice(0, 200).map((l) => h`<tr><td>${dt(l.at)}</td><td>${l.action}</td><td>${l.by}</td></tr>`))}`;
+    return h`<div class="row">${search('Tìm hành động, tài khoản')}${sel('days', 'Thời gian', [['', 'Tất cả'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${sel('lacc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(S.data.auditLog.map((l) => l.by))].map((e) => [e, e])])}</div>${table([th('Thời gian'), th('Hoạt động'), th('Tài khoản')], S.data.auditLog.filter((l) => l.at >= since && (!S.f.lacc || l.by === S.f.lacc) && match(l.action, l.by)).sort((a, b) => b.at - a.at).slice(0, 200).map((l) => h`<tr><td>${dt(l.at)}</td><td>${l.action}</td><td>${l.by}</td></tr>`))}`;
   },
 };
 
 function loginView() {
-  return h`<form class="login card" data-form="login"><h1>Anti AI Photo · Admin</h1>${S.err && h`<div class="tag expired" style="white-space:normal">${S.err}</div>`}
+  return h`<form class="login card" data-form="login"><h1>Anti AI Photo · Admin V3</h1><div class="mut">Đăng nhập tài khoản Admin V2 để xem dữ liệu thật.</div><a href="./live-test.html" style="color:var(--ac)">Tạo KEY thử trên EXE đang dùng</a>${S.err && h`<div class="tag expired" style="white-space:normal">${S.err}</div>`}
   ${S.user ? h`<div class="mut">UID: ${S.user.uid}</div>${btn('out', '', 'Đăng xuất')}` : h`<input name="email" type="email" placeholder="Email" autocomplete="username" required><input name="password" type="password" placeholder="Mật khẩu" autocomplete="current-password" required><button class="btn pri">Đăng nhập</button><button type="button" class="btn" data-act="google">Đăng nhập với Google</button><button type="button" class="btn" data-act="forgot">Quên mật khẩu</button>`}</form>`;
 }
 
@@ -376,11 +281,11 @@ function render() {
   const count = { keys: S.data.licenses.length, trials: S.data.trials.length, perms: S.data.accessRequests.length || '' };
   let group = '';
   const menu = PAGES.map(([id, label, , g]) => { if (g) group = g; if (!allowed(id)) return ''; const head = group; group = ''; return h`${head && h`<div class="group">${head}</div>`}<button class="menu ${S.page === id ? 'on' : ''}" data-act="page" data-id="${id}">${ic(id)}<span>${label}</span>${count[id] !== undefined && count[id] !== '' && h`<i>${count[id]}</i>`}</button>`; });
-  $('#app').innerHTML = h`${DEMO && h`<div class="banner"><b>BẢN THỬ NGHIỆM</b> · Dữ liệu mẫu · Không kết nối Firebase thật</div>`}<div class="shell"><aside><div class="brand"><div class="logo">${ic('perms')}</div><div><b>Anti AI Photo</b><small>ADMIN${DEMO ? ' · DEMO3' : ' demo3'}</small></div></div>${menu}
+  $('#app').innerHTML = h`<div class="banner"><b>ADMIN V3 · FIREBASE THẬT</b> Thao tác bán key sẽ ghi doanh thu. ${can('keys','create') && h`<a href="./live-test.html" class="btn" style="text-decoration:none">Tạo KEY thử 1 giờ · Không ghi thu</a>`}</div><div class="shell"><aside><div class="brand"><div class="logo">${ic('perms')}</div><div><b>Anti AI Photo</b><small>ADMIN V3</small></div></div>${menu}
   <div class="foot"><button class="btn" data-act="theme">Sáng / Tối</button><div>${['#2563eb', '#0d8a72', '#7c4fd6'].map((c) => h`<button class="dot" style="background:${c}" data-act="accent" data-id="${c}" aria-label="Đổi màu nút"></button>`)}</div><div class="who">${S.user.email}</div></div></aside>
   <main><div class="row"><div><h1>${PAGES.find((p) => p[0] === S.page)[2]}</h1><div class="mut">Cập nhật lúc ${dt(S.at)}</div></div><span class="sp"></span>${S.sup && btn('backup', '', 'Sao lưu JSON', 'top blue')}${btn('refresh', '', 'Làm mới', 'top teal')}${btn('pass', '', 'Đổi mật khẩu', 'top violet')}${btn('out', '', 'Thoát', 'top rose')}</div>
   ${S.err && h`<div class="card tag expired" style="white-space:normal">${S.err}</div>`}
-  ${S.missing.length > 0 && h`<div class="card tag expiring" style="white-space:normal">Chưa đọc được: ${S.missing.join(', ')}. Cần thêm Firestore Rules trong file firestore-additions.rules.</div>`}
+  ${S.missing.length > 0 && h`<div class="card tag expiring" style="white-space:normal">Chưa đọc được: ${S.missing.join(', ')}. Kiểm tra quyền Firebase hoặc kết nối mạng.</div>`}
   ${VIEW[S.page]()}</main></div>`.s;
   if (focus === 'q') { const q = $('#q'); q?.focus(); q?.setSelectionRange(pos, pos); }
   renderDialog();
@@ -401,43 +306,39 @@ const field = (label, name, value = '', attrs = '') => h`<label>${label}<input n
 const confirmDlg = (title, text, ok, fn, cls = 'bad', reason = false) => open({ title, body: h`<p>${text}</p>${reason && field('Lý do (bắt buộc)', 'reason', '', 'required')}`, ok, cls, submit: fn });
 
 // Hours and money are linked both ways; every added hour produces a payment.
-function timeFields(start = 720) {
-  if (!timed().length) return h`<p class="tag expiring" style="white-space:normal">Chưa có bảng giá nên chưa tính được tiền.${S.sup ? '' : ' Hãy báo Super Admin thêm gói giá.'}</p>${S.sup && h`<button type="button" class="btn pri" data-act="seed">Dùng giá mẫu theo Figma</button>`}`;
-  // nút chọn nhanh lấy từ mục Bảng giá, đúng thứ tự đã sắp
-  return h`<div class="row">${sortedPlans().filter((p) => p.price > 0).map((p) => h`<button type="button" class="btn" data-act="dur" data-id="${p.hours ? p.id : 'life'}">${p.name}</button>`)}</div>
-  <input type="hidden" name="pack" value="">
-  <input type="hidden" name="life" value="">
-  <div><span class="mut">Số giờ</span><div class="row" style="flex-wrap:nowrap"><button type="button" class="btn sq" data-act="step" data-id="-1">−</button><input name="hours" aria-label="Số giờ" inputmode="numeric" value="${start}" style="flex:1;text-align:center"><button type="button" class="btn sq" data-act="step" data-id="1">+</button></div></div>
-  ${field('Số tiền (đ) — nhập tiền thì tự ra số giờ', 'amount', num(priceFor(start)), 'inputmode="numeric" style="font-size:20px;font-weight:700;color:var(--ac)"')}
-  <p class="mut" data-sum aria-live="polite"></p>`;
-}
-// keep the other box, the new expiry and the summary up to date
-function sync(f, from) {
-  if (!f?.hours || !f.life) return;
-  const life = f.life.value === '1';
-  if (from === 'amount' || from === 'hours') f.pack.value = '';
-  if (from === 'amount') { const a = digits(f.amount.value); f.amount.value = num(a); f.hours.value = hoursFor(a) || ''; }
-  if (from === 'hours') { const n = Math.min(MAXH, digits(f.hours.value)); f.hours.value = n || ''; f.amount.value = num(priceFor(n)); }
-  f.hours.disabled = f.amount.disabled = life;
-  if (life) { f.hours.value = ''; f.amount.value = num(lifePlan()?.price); }
-  const hours = digits(f.hours.value), amount = digits(f.amount.value), qty = f.qty ? (norm(f.custom.value) ? 1 : Math.min(20, Math.max(1, digits(f.qty.value)))) : 1;
-  const k = f.key && S.data.licenses.find((x) => x.id === f.key.value);
-  const until = life ? 'Vĩnh viễn' : hours ? dt((k ? Math.max(Date.now(), k.expiresAt || 0) : Date.now()) + hours * HOUR) : '—';
-  const pack = S.data.plans.find((p) => p.id === f.pack.value);
-  const cost = pack ? pack.price : priceFor(hours);
-  const spare = !life && amount > cost ? ` · dư ${money(amount - cost)} so với bảng giá` : '';
-  const parts = life ? '' : pack ? pack.name : hours ? combo(hours) : '';
-  const out = f.querySelector('[data-sum]');
-  if (out) out.textContent = !life && !hours ? `Số tiền chưa đủ mua 1 giờ (${money(priceFor(1))}).` : `${life ? 'Vĩnh viễn' : durText(hours)}${parts ? ` (${parts})` : ''} · ${money(amount)}${qty > 1 ? ` mỗi key, tổng ${money(amount * qty)}` : ''}${spare} · Hạn mới: ${until} · Người thu: ${S.user.email}`;
-}
-function readTime(v) {
-  if (!S.data.plans.length) throw new Error('Chưa có bảng giá.');
-  const lifetime = v.life === '1';
-  const hours = lifetime ? 0 : Math.min(MAXH, digits(v.hours));
-  const amount = lifetime ? lifePlan()?.price || 0 : digits(v.amount);
-  if (!lifetime && !hours) throw new Error('Nhập số giờ hoặc số tiền đủ mua ít nhất 1 giờ.');
-  if (!amount) throw new Error('Thêm giờ phải có số tiền lớn hơn 0.');
-  return { lifetime, hours, amount };
+const planDuration=p=>p.hours===0?'Vĩnh viễn':p.hours%24===0? (p.hours/24)+' ngày':p.hours+' giờ';
+const config=()=>({plans:S.data.plans.filter(p=>p.price>0)});
+function timeFields(){
+ let plans=[...config().plans].sort((a,b)=>(a.hours||Infinity)-(b.hours||Infinity)), hourly=plans.find(p=>p.hours===1);
+ if(!plans.length)return h`<div class="warning">Chưa tải được gói bán. Kiểm tra Bảng giá hoặc dùng chức năng tạo KEY thử 1 giờ.</div>`;
+ return h`<div class="row">${plans.map(p=>h`<button type="button" class="btn chip ${p.hours===1?'on':''}" data-act="dur" data-id="${p.id}">${p.name}</button>`)}</div>
+ <input type="hidden" name="life" value=""><input type="hidden" name="packageId" value="${hourly?'':plans[0]?.id||''}">
+ <div><span class="mut" data-unit>Số giờ</span><div class="row" style="flex-wrap:nowrap"><button type="button" class="btn sq" data-act="step" data-id="-1">−</button><input name="hours" aria-label="Số giờ" inputmode="numeric" value="1" style="flex:1;text-align:center"><button type="button" class="btn sq" data-act="step" data-id="1">+</button></div></div>
+ ${field('Số tiền (đ) — nhập tiền thì tự ra số giờ','amount',num(hourly?.price||0),'inputmode="numeric" style="font-size:20px;font-weight:700;color:var(--ac)"')}
+ <p class="mut" data-sum aria-live="polite"></p>`;
+};
+function sync(f,from){
+ if(!f?.packageId)return;
+ let c=config(),hourly=c.plans.find(p=>p.hours===1),pkg=c.plans.find(p=>p.id===f.packageId.value),k=f.key&&S.data.licenses.find(x=>x.id===f.key.value),cap=Infinity;
+ if((from==='hours'||from==='amount')&&!pkg&&hourly){if(from==='amount'){let a=digits(f.amount.value);f.amount.value=num(a);f.hours.value=Math.floor(a/hourly.price)||''}else{f.hours.value=Math.min(MAXH,digits(f.hours.value))||'';f.amount.value=num(digits(f.hours.value)*hourly.price)}}
+ const life=pkg?.hours===0;
+ f.life.value=life?'1':'';
+ const amount=pkg?Math.min(pkg.price,cap):digits(f.amount.value),hours=pkg?pkg.hours:digits(f.hours.value);
+ f.hours.readOnly=!!pkg||!hourly;f.amount.readOnly=!!pkg||!hourly;
+ f.querySelectorAll('[data-act="step"]').forEach(b=>b.disabled=!!pkg||!hourly);
+ if(pkg){f.hours.value=life?'Vĩnh viễn':planDuration(pkg);f.amount.value=num(amount)}
+ f.querySelector('[data-unit]').textContent=pkg?'Thời hạn gói':'Số giờ';f.hours.setAttribute('aria-label',pkg?'Thời hạn gói':'Số giờ');
+ f.querySelectorAll('[data-act="dur"]').forEach(b=>b.classList.toggle('on',pkg?b.dataset.id===pkg.id:b.dataset.id===hourly?.id));
+ f.querySelector('[data-sum]').textContent=(pkg?pkg.name:hours+' giờ · Bán lẻ theo giờ')+' · Thu '+money(Math.min(amount,cap))+(amount>=cap?' · Vĩnh viễn':'')+' · '+(!pkg&&(!hourly||!hours||amount!==hours*hourly.price)?'Số tiền không hợp lệ':'Người thu: '+S.user.email);
+};
+
+function readTime(v){
+ const p=config().plans.find(p=>v.packageId?p.id===v.packageId:p.hours===1);
+ if(!p)throw Error('Chưa có gói phù hợp trong Bảng giá.');
+ const hours=p.hours===1?digits(v.hours):p.hours;
+ const amount=p.hours===1?hours*p.price:p.price;
+ if(!Number.isSafeInteger(hours)||hours>MAXH||hours<0||(p.hours===1&&!hours)||!Number.isSafeInteger(amount)||amount!==digits(v.amount))throw Error('Vui lòng kiểm tra lại thời hạn và giá tiền.');
+ return {hours,amount,lifetime:p.hours===0,packageName:p.hours===1?'Bán lẻ theo giờ':p.name};
 }
 const saveError = (e) => (e?.code === 'permission-denied' ? new Error('Firestore từ chối. Chưa lưu KEY và khoản thu — kiểm tra đã Publish Rules mới.') : e);
 function createDialog(machine = '') {
@@ -460,7 +361,7 @@ function createDialog(machine = '') {
       const key = custom || `AAP-${part()}-${part()}-${part()}`;
       if (await store.get('licenses', key)) throw new Error(`Key "${key}" đã tồn tại.`);
       ops.push(['set', 'licenses', key, { key, label, status: 'active', isLifetime: t.lifetime, expiresAt: t.lifetime ? null : TS(Date.now() + t.hours * HOUR), durationDays: Math.floor(t.hours / 24), maxDevices: Math.min(20, Math.max(1, digits(v.max) || 1)), boundDevices: [bound], activatedAt: null, lastUsedAt: null, createdBy: S.user.uid, createdAt: NOW, updatedAt: NOW }]);
-      ops.push(payOp({ key, customer: label, hours: t.hours, lifetime: t.lifetime, amount: t.amount }));
+      ops.push(payOp({ key, customer: label, hours: t.hours, lifetime: t.lifetime, amount: t.amount, packageName: t.packageName }));
       made.push(key);
     }
     await store.batch(ops).catch((e) => { throw saveError(e); });
@@ -480,72 +381,24 @@ function renewDialog(keys) {
     if (k.isLifetime) throw new Error('KEY đã là Vĩnh viễn.');
     const patch = t.lifetime ? { isLifetime: true, expiresAt: null, durationDays: 0, updatedAt: NOW }
       : { isLifetime: false, expiresAt: TS(Math.max(Date.now(), k.expiresAt || 0) + t.hours * HOUR), durationDays: Math.min(36500, (k.durationDays || 0) + Math.round(t.hours / 24)), updatedAt: NOW };
-    await store.batch([['update', 'licenses', k.id, patch], payOp({ key: k.key, customer: k.label || '', hours: t.hours, lifetime: t.lifetime, amount: t.amount })]).catch((e) => { throw saveError(e); });
+    await store.batch([['update', 'licenses', k.id, patch], payOp({ key: k.key, customer: k.label || '', hours: t.hours, lifetime: t.lifetime, amount: t.amount, packageName: t.packageName })]).catch((e) => { throw saveError(e); });
     summary = `Đã cộng ${durText(t.hours, t.lifetime)} cho ${k.key} · ${money(t.amount)}`;
   }, () => summary); } });
-}
-// Undo a mistaken renewal: take the hours back and mark that payment refunded, both or neither.
-function undoDialog(k) {
-  const p = lastPay(k.key);
-  if (!p) return toast('KEY này không có lần gia hạn nào để hoàn tác.');
-  const backTo = () => Math.max(0, (k.expiresAt || 0) - p.hours * HOUR);
-  open({ title: 'Hoàn tác gia hạn', ok: 'Hoàn tác', cls: 'warn', body: h`<p><b>${k.key}</b> · ${k.label || ''}</p>
-    <p>Lần gần nhất: ${dt(p.at)} · ${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'} · ${money(p.amount)} · ${p.byEmail}</p>
-    ${p.lifetime ? field('Trước khi nâng Vĩnh viễn, key còn bao nhiêu giờ?', 'left', 0, 'type="number" min="0" required') : h`<p>Hạn sẽ lùi từ <b>${dt(k.expiresAt)}</b> về <b>${dt(backTo())}</b>.</p>`}
-    <p class="mut">${money(p.amount)} được trừ khỏi doanh thu. Nếu đây là khoản ghi thu bù (không cộng giờ) thì đừng hoàn tác.</p>`,
-  submit: (v) => run(async () => {
-    const [now, pay] = [await store.get('licenses', k.id), await store.get('payments', p.id)];
-    if (!now || !pay || pay.refunded) throw new Error('Lần gia hạn này đã được hoàn tác.');
-    if (!p.lifetime && now.isLifetime) throw new Error('KEY đang là Vĩnh viễn, hãy hoàn tác lần nâng cấp trước.');
-    const expires = p.lifetime ? Date.now() + Math.max(0, Number(v.left) || 0) * HOUR : Math.max(0, now.expiresAt - p.hours * HOUR);
-    await store.batch([['update', 'licenses', k.id, { isLifetime: false, expiresAt: TS(expires), durationDays: Math.max(0, (now.durationDays || 0) - Math.round(p.hours / 24)), updatedAt: NOW }],
-      ['update', 'payments', p.id, { refunded: true }]]);
-  }, `Đã hoàn tác gia hạn cho ${k.key}`) });
-}
-// Hộp lịch sử bán của một người: lọc theo loại, bấm tiêu đề để xếp tăng/giảm, số tiền ở cột ngoài cùng.
-const saleType = (p) => p.lifetime ? 'Vĩnh viễn' : p.hours < 24 ? 'Gói lẻ giờ' : 'Gói ngày';
-const saleLength = (p) => p.lifetime ? 'Vĩnh viễn' : p.hours < 24 ? `${p.hours} giờ` : `${Math.floor(p.hours / 24)} ngày${p.hours % 24 ? ` ${p.hours % 24} giờ` : ''}`;
-const SALE_COLS = [['at', 'Ngày giờ'], ['type', 'Loại'], ['len', 'Thời lượng'], ['cust', 'Khách hàng'], ['key', 'Mã KEY'], ['amount', 'Số tiền']];
-let saleView = { email: '', type: '' };
-function salesDialog(email) {
-  if (saleView.email !== email) { saleView = { email, type: '' }; delete S.sort.sale; }
-  const { type } = saleView;
-  const all = S.data.payments.filter((p) => !p.refunded && p.byEmail === email && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month));
-  const list = sorted('sale', all.filter((p) => !type || saleType(p) === type).sort((a, b) => b.at - a.at));
-  const sum = (l) => l.reduce((a, p) => a + p.amount, 0);
-  const chip = (t, label, l) => h`<button type="button" class="btn chip ${type === t ? 'on' : ''}" data-act="stype" data-id="${t}">${label}: ${l.length} đơn · ${money(sum(l))}</button>`;
-  const right = 'text-align:right';
-  open({ redraw: () => salesDialog(email), title: `Chi tiết bán · ${email}`, wide: true, body: h`<div class="row">${chip('', 'Tất cả', all)}${['Gói lẻ giờ', 'Gói ngày', 'Vĩnh viễn'].map((t) => { const l = all.filter((p) => saleType(p) === t); return l.length > 0 && chip(t, t, l); })}</div>
-    <div class="tw" style="max-height:55vh;overflow:auto"><table><thead><tr><th>STT</th>${SALE_COLS.map(([id, label]) => th(label, 'sale.' + id, id === 'amount' ? right : ''))}</tr></thead>
-    <tbody>${list.map((p, i) => h`<tr><td>${i + 1}</td><td>${dt(p.at)}</td><td>${saleType(p)}</td><td>${saleLength(p)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td style="${right};white-space:nowrap"><b>${money(p.amount)}</b></td></tr>`)}
-    <tr><td colspan="6"><b>Tổng ${list.length} đơn</b></td><td style="${right};white-space:nowrap"><b>${money(sum(list))}</b></td></tr></tbody></table></div>` });
 }
 // Money received for a key whose time was already given (does not change the key).
 function paymentDialog() {
   open({ title: 'Ghi nhận khoản thu', ok: 'Lưu khoản thu', body: h`<p class="mut">Chỉ ghi tiền, không cộng giờ. Dùng cho KEY đã cấp giờ nhưng chưa ghi thu.</p><label>KEY<select name="key">${S.data.licenses.map((k) => h`<option value="${k.id}">${k.key} · ${k.label || '—'}</option>`)}</select></label>${timeFields(1)}`,
-  submit: (v) => run(async () => { const k = await store.get('licenses', v.key), t = readTime(v); await store.batch([payOp({ key: k.key, customer: k.label || '', hours: t.hours, lifetime: t.lifetime, amount: t.amount })]); }, 'Đã lưu khoản thu') });
+  submit: (v) => run(async () => { const k = await store.get('licenses', v.key), t = readTime(v); await store.batch([payOp({ key: k.key, customer: k.label || '', hours: t.hours, lifetime: t.lifetime, amount: t.amount, packageName: t.packageName })]); }, 'Đã lưu khoản thu') });
 }
 
 /* ---------- actions ---------- */
 const byId = (c, id) => S.data[c].find((x) => x.id === id);
 const setTrial = (id, patch, msg) => run(() => store.update('trials', id, { ...patch, updatedAt: NOW }), msg);
-function movePlan(id, step) {
-  const list = sortedPlans(), i = list.findIndex((p) => p.id === id), j = i + step;
-  if (i < 0 || j < 0 || j >= list.length) return;
-  [list[i], list[j]] = [list[j], list[i]];
-  delete S.sort.plans;
-  return run(() => saveOrder(list), 'Đã đổi thứ tự gói');
-}
 const ACT = {
   page: (id) => { S.page = id; S.q = ''; S.f = {}; S.sel.clear(); S.member = null; render(); },
   chip: (id) => { S.f.state = id; render(); },
   clear: () => { S.q = ''; S.f = {}; render(); },
-  sort: (id) => {
-    const [table, col] = id.split('.'), [on, dir] = S.sort[table] || [];
-    S.sort[table] = [col, on === col ? -dir : 1];
-    render();
-    S.dlg?.redraw?.();
-  },
+  sort: (id) => { const [c, d] = S.sort[S.page] || []; S.sort[S.page] = [id, c === id ? -d : 1]; render(); },
   close, refresh: () => load().then(() => toast('Đã làm mới dữ liệu')),
   hide: () => { S.hide = !S.hide; render(); },
   theme: () => setPref('theme', document.documentElement.dataset.theme === 'dark' ? '' : 'dark'),
@@ -557,26 +410,10 @@ const ACT = {
   all: () => { const l = keyList(), on = l.every((k) => S.sel.has(k.id)); S.sel = new Set(on ? [] : l.map((k) => k.id)); render(); },
   copykey: (id) => copy(byId('licenses', id).key),
   msg: (id) => copy(message(byId('licenses', id))),
-  undo: (id) => undoDialog(byId('licenses', id)),
-  cundo: (id) => { const k = lastKey(customers().find((c) => c.id === id)); if (k) undoDialog(k); },
-  dur: (id) => {
-    const f = $('#modal form'), p = byId('plans', id);
-    f.life.value = id === 'life' ? '1' : ''; f.hours.disabled = f.amount.disabled = false; f.pack.value = p ? p.id : '';
-    if (p) { f.hours.value = p.hours; f.amount.value = num(p.price); }
-    sync(f);
-  },
-  pickplan: (id) => { S.pickPlan = id; render(); },
-  up: (id) => movePlan(id, -1),
-  down: (id) => movePlan(id, 1),
-  autosort: () => run(() => saveOrder([...S.data.plans].sort((a, b) => span(a) - span(b) || a.price - b.price)), 'Đã tự sắp xếp theo thời hạn'),
-  who: (id) => salesDialog(id),
-  stype: (id) => { saleView.type = id; salesDialog(saleView.email); },
-  step: (id) => { const f = $('#modal form'); if (f.life.value) return; f.hours.value = Math.max(1, digits(f.hours.value) + Number(id)); sync(f, 'hours'); },
-  seed: () => run(async () => { for (const [id, name, hours, price] of DEFAULT_PLANS) await store.set('plans', id, { name, hours, price }); }, 'Đã thêm bảng giá mẫu — hãy sửa lại giá thật ở mục Bảng giá'),
   addpay: () => paymentDialog(),
   history: (id) => {
     const c = customers().find((x) => x.id === id), list = S.data.payments.filter((p) => custId(p.customer || '') === id && (S.sup || p.by === S.user.uid)).sort((a, b) => b.at - a.at), ok = list.filter((p) => !p.refunded);
-    open({ redraw: () => ACT.history(id), title: `Lịch sử mua · ${c.name} (${c.code})`, wide: true, body: h`<p><b>Tổng đã mua: ${ok.reduce((a, p) => a + (p.hours || 0), 0)} giờ · Tổng đã trả: ${money(ok.reduce((a, p) => a + p.amount, 0))}</b></p>${table([th('Ngày', 'bought.at'), th('Mã key', 'bought.key'), th('Loại', 'bought.kind'), th('Số giờ', 'bought.hours'), th('Số tiền', 'bought.amount'), th('Người cộng', 'bought.by')], sorted('bought', list).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.key}</td><td>${kind(p)}${p.refunded ? ' (hoàn tiền)' : ''}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${money(p.amount)}</td><td>${p.byEmail}</td></tr>`))}` });
+    open({ title: `Lịch sử mua · ${c.name} (${c.code})`, wide: true, body: h`<p><b>Tổng đã mua: ${ok.reduce((a, p) => a + (p.hours || 0), 0)} giờ · Tổng đã trả: ${money(ok.reduce((a, p) => a + p.amount, 0))}</b></p>${table([th('Ngày'), th('Mã key'), th('Loại'), th('Số giờ'), th('Số tiền'), th('Người cộng')], list.map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.key}</td><td>${kind(p)}${p.refunded ? ' (hoàn tiền)' : ''}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${money(p.amount)}</td><td>${p.byEmail}</td></tr>`))}` });
   },
   new: (id) => createDialog(id ? byId('trials', id)?.machineId || id : ''),
   renew: (id) => renewDialog([byId('licenses', id)]),
@@ -595,7 +432,7 @@ const ACT = {
   },
   pin: (id) => { const c = customers().find((x) => x.id === id); run(() => store.set('customers', id, { name: c.name, contact: c.contact, pinned: !c.pinned }), 'Đã cập nhật ghim'); },
   hours: (id) => renewDialog(customers().find((x) => x.id === id).keys),
-  ckeys: (id) => { const c = customers().find((x) => x.id === id); open({ redraw: () => ACT.ckeys(id), title: 'KEY của khách: ' + c.name, wide: true, body: table([th('Mã KEY', 'ckeys.key'), th('Thời hạn', 'ckeys.exp'), th('Thiết bị', 'ckeys.dev'), th('Trạng thái', 'ckeys.state')], sorted('ckeys', c.keys).map((k) => h`<tr><td><b>${k.key}</b></td><td>${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}</td><td>${(k.boundDevices || []).length}/${k.maxDevices || 1}</td><td><span class="tag ${health(k)}">${STATE_TEXT[health(k)]}</span></td></tr>`)) }); },
+  ckeys: (id) => { const c = customers().find((x) => x.id === id); open({ title: 'KEY của khách: ' + c.name, wide: true, body: table([th('Mã KEY'), th('Thời hạn'), th('Thiết bị'), th('Trạng thái')], c.keys.map((k) => h`<tr><td><b>${k.key}</b></td><td>${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}</td><td>${(k.boundDevices || []).length}/${k.maxDevices || 1}</td><td><span class="tag ${health(k)}">${STATE_TEXT[health(k)]}</span></td></tr>`)) }); },
   xcust: () => csv('khach-hang', [['Khách', 'Liên hệ', 'Số KEY'], ...customers().map((c) => [c.name, c.contact, c.keys.length])]),
   ttime: (id) => open({ title: 'Đổi thời gian dùng thử', ok: 'Áp dụng', body: field('Số phút cộng thêm (số âm để trừ)', 'min', 60, 'type="number" required'), submit: (v) => setTrial(id, { expiresAt: TS(Math.max(Date.now(), byId('trials', id).expiresAt || 0) + Number(v.min) * 6e4) }, `Đã đổi giờ máy ${id}`) }),
   treset: (id) => confirmDlg('Đặt lại 1 giờ dùng thử?', 'Hạn mới được tính từ bây giờ.', 'Đặt lại', () => setTrial(id, { expiresAt: TS(Date.now() + HOUR), blocked: false }, `Đã đặt lại 1 giờ cho ${id}`), 'warn'),
@@ -608,7 +445,7 @@ const ACT = {
     const p = byId('plans', id);
     open({ title: p ? 'Sửa gói giá' : 'Thêm gói giá', ok: 'Lưu', body: h`${field('Tên gói', 'name', p?.name || '', 'required maxlength="60"')}${field('Số giờ (0 = Vĩnh viễn)', 'hours', p?.hours ?? 720, 'type="number" min="0" required')}${field('Giá bán (đ)', 'price', p?.price ?? 0, 'type="number" min="0" required')}`,
       submit: (v) => run(async () => {
-        await store.set('plans', id || uid(), { name: v.name.trim(), hours: Number(v.hours), price: Number(v.price), ...(p?.order !== undefined && { order: p.order }) });
+        await store.set('plans', id || uid(), { name: v.name.trim(), hours: Number(v.hours), price: Number(v.price) });
         if (p && p.price !== Number(v.price)) { try { await store.set('priceHistory', uid(), { name: v.name, from: p.price, to: Number(v.price), by: S.user.email, at: NOW }); } catch { /* optional */ } }
       }, p ? 'Đã cập nhật gói' : 'Đã thêm gói') });
   },
@@ -655,26 +492,35 @@ try { for (const k of ['theme', 'accent']) { const v = localStorage.getItem('adm
 
 // sign out after 30 idle minutes; refresh every 30s when nothing is being edited
 let idle;
-const bump = () => { clearTimeout(idle); if (S.user && !DEMO) idle = setTimeout(() => store.signOut(), 30 * 60e3); };
+const bump = () => { clearTimeout(idle); if (S.user) idle = setTimeout(() => store.signOut(), 30 * 60e3); };
 ['click', 'keydown', 'mousemove', 'scroll', 'touchstart'].forEach((n) => addEventListener(n, bump, { passive: true }));
-setInterval(() => { if (S.admin && !DEMO && !S.dlg && !S.busy && !document.hidden && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) load(true); }, 30e3);
+setInterval(() => { if (S.admin && !S.dlg && !S.busy && !document.hidden && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) load(true); }, 30e3);
 
+ACT.dur=id=>{let f=$('#modal form'),p=config().plans.find(p=>p.id===id);if(!f||!p)return;f.packageId.value=p.hours===1?'':p.id;if(p.hours===1){f.hours.value='1';f.amount.value=num(p.price)}sync(f)};
+ACT.step=id=>{let f=$('#modal form');if(f.packageId.value)return;f.hours.value=Math.max(1,digits(f.hours.value)+Number(id));sync(f,'hours')};
+
+ACT.salesdetail=email=>{
+ const rows=S.data.payments.filter(p=>p.byEmail===email&&(S.sup||p.by===S.user.uid)&&(!S.f.month||ym(p.at)===S.f.month)).sort((a,b)=>b.at-a.at);
+ open({title:'Lịch sử bán hàng · '+email,wide:true,body:h`<p>Thực thu · ${money(rows.reduce((t,p)=>t+(p.refunded?0:p.amount),0))}</p>${table([th('Ngày'),th('Khách hàng'),th('KEY'),th('Gói'),th('Thời hạn'),th('Số tiền')],rows.map(p=>h`<tr><td>${dt(p.at)}</td><td>${p.customer||'—'}</td><td>${p.key}</td><td>${p.packageName||'Chưa lưu tên gói'}</td><td>${p.lifetime?'Vĩnh viễn':p.hours+' giờ'}</td><td>${money(p.amount)} ${p.refunded?'· Đã hoàn':''}</td></tr>`))}`});
+};
 render();
-store = DEMO ? demoStore() : await firebaseStore();
+try {
+store=await firebaseStore();
 store.watchAuth(async (user) => {
   Object.assign(S, { user, admin: false, sup: false, perms: {}, dlg: null, member: null });
   Object.keys(S.data).forEach((k) => (S.data[k] = []));
   if (user) {
-    if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase()) || DEMO) Object.assign(S, { admin: true, sup: true });
+    if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase())) Object.assign(S, { admin: true, sup: true });
     else {
       const a = await store.get('admins', user.uid).catch(() => null);
       if (a) Object.assign(S, { admin: true, sup: a.role === 'superadmin', perms: a.perms || DEFAULT_PERMS });
       else {
         S.err = `Tài khoản ${user.email} chưa được cấp quyền Admin. Hãy báo Super Admin.`;
-        if (user.emailVerified) await store.set('accessRequests', user.uid, { email: String(user.email).toLowerCase(), lastLoginAt: NOW }).catch(() => {});
+        
       }
     }
   }
   S.ready = true; bump(); render();
   if (S.admin) await load();
 });
+ }catch(e){$('#app').textContent='Không thể kết nối Firebase. Hãy tải lại trang. '+e.message;}
