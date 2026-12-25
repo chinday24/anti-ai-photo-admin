@@ -9,6 +9,11 @@ const CFG = {
 };
 const DB_ID = 'ai-studio-remixlogochinh-16427f78-3d2a-4787-a41d-e51a50de8249';
 const SUPERS = ['chinhmanh29@gmail.com', 'baebechinh@gmail.com'];
+// Tài khoản tạo bằng tên đăng nhập (không có email thật) — phải khớp USER_DOMAIN trong worker/lib.js
+const USER_DOMAIN = 'nv.anti-ai-photo.invalid';
+const isUserAcc = (e) => String(e || '').toLowerCase().endsWith('@' + USER_DOMAIN);
+const uname = (e) => isUserAcc(e) ? String(e).slice(0, -USER_DOMAIN.length - 1) : (e || '');
+const toLogin = (s) => { s = String(s || '').trim().toLowerCase(); return s.includes('@') ? s : `${s}@${USER_DOMAIN}`; };
 const HOUR = 3600e3, DAY = 24 * HOUR;
 const TPL = 'Key kích hoạt Anti AI Photo:\n{key}\nKhách hàng: {customer}\nThời hạn: {duration}\nSố máy mỗi key: {devices}';
 
@@ -58,6 +63,17 @@ async function firebaseStore() {
   const [A, au, F] = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map((f) => import(base + f)));
   const app = A.initializeApp(CFG), auth = au.getAuth(app), db = F.getFirestore(app, DB_ID);
   const enc = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v?.__now ? F.serverTimestamp() : v?.__ts !== undefined ? F.Timestamp.fromMillis(v.__ts) : v]));
+  // gọi API trên Cloudflare Worker (worker/lib.js) kèm ID token của người đang đăng nhập
+  const api = async (path, payload) => {
+    const token = await auth.currentUser.getIdToken();
+    let r;
+    try { r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(payload) }); }
+    catch { throw new Error('Không kết nối được máy chủ.'); }
+    const body = await r.json().catch(() => null);
+    if (!body) throw new Error(r.status === 404 || r.status === 405 ? 'Máy chủ chưa có chức năng này (chưa triển khai Worker).' : `Máy chủ lỗi (${r.status}).`);
+    if (!r.ok) throw new Error(body.error || `Máy chủ lỗi (${r.status}).`);
+    return body;
+  };
   const dec = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v.toMillis === 'function' ? v.toMillis() : v]));
   return {
     // tải đủ mọi bản ghi để tổng tiền không bị thiếu; riêng lịch sử chỉ lấy 500 dòng mới nhất
@@ -73,16 +89,9 @@ async function firebaseStore() {
     reset: (e) => au.sendPasswordResetEmail(auth, e),
     signOut: () => au.signOut(auth),
     // Super Admin đặt mật khẩu mới cho nhân viên — chạy trên máy chủ (Cloudflare Worker, worker/index.js)
-    setStaffPassword: async (uid, password) => {
-      const token = await auth.currentUser.getIdToken();
-      let r;
-      try { r = await fetch('/api/staff-password', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ uid, password }) }); }
-      catch { throw new Error('Không kết nối được máy chủ.'); }
-      const body = await r.json().catch(() => null);
-      if (!body) throw new Error(r.status === 404 || r.status === 405 ? 'Máy chủ chưa có chức năng đổi mật khẩu (chưa triển khai Worker).' : `Máy chủ lỗi (${r.status}).`);
-      if (!r.ok) throw new Error(body.error || `Máy chủ lỗi (${r.status}).`);
-      return body;
-    },
+    setStaffPassword: (uid, password) => api('/api/staff-password', { uid, password }),
+    // Super Admin tạo tài khoản nhân viên bằng tên đăng nhập (không cần email) — cũng chạy trên Worker
+    createStaffUser: (username, password) => api('/api/staff-create', { username, password }),
     changePassword: async (oldP, newP) => { const u = auth.currentUser; await au.reauthenticateWithCredential(u, au.EmailAuthProvider.credential(u.email, oldP)); await au.updatePassword(u, newP); },
     // secondary app so the Super Admin stays signed in while the account is created.
     // Trả về uid khi tạo mới; trả về null nếu email đã có tài khoản Firebase (vd. nhân viên cũ bị thu hồi quyền).
@@ -204,6 +213,7 @@ async function load(silent) {
 }
 // Email được mời nhưng đã có tài khoản Firebase: khi người đó đăng nhập (tạo accessRequests) thì tự cấp quyền.
 const invites = () => S.data.settings.find((s) => s.id === 'invites')?.emails || [];
+const accKind = (a) => isUserAcc(a.email) && h`<span class="dev" title="Đăng nhập bằng tên, không có email">Tên đăng nhập</span>`;
 const isSuperRow = (a) => a.role === 'superadmin' || SUPERS.includes(String(a.email || '').toLowerCase());
 const staffTag = (a) => a.disabled ? h`<span class="tag blocked" title="${a.lockedBy ? 'Khoá bởi ' + a.lockedBy + ' · ' + dt(a.lockedAt) : ''}">Đã khoá</span>` : h`<span class="tag active">Hoạt động</span>`;
 async function autoGrant() {
@@ -342,7 +352,7 @@ const VIEW = {
     const by = {};
     S.data.payments.filter((p) => !p.refunded && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month)).forEach((p) => { const r = (by[p.byEmail] ||= { n: 0, h: 0, a: 0, list: [] }); r.n++; r.h += p.hours || 0; r.a += p.amount; r.list.push(p); });
     const months = [...new Set(S.data.payments.map((p) => ym(p.at)))].sort().reverse();
-    return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng', 'sales.rank'), th('Người thu', 'sales.by'), th('Số khoản', 'sales.n'), th('Số giờ đã bán', 'sales.hours'), th('Doanh số', 'sales.amount'), th('')], sorted('sales', Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([email, r], i) => ({ ...r, email, rank: i + 1 }))).map((r) => h`<tr><td><b>${r.rank}</b></td><td>${r.email}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('who', r.email, 'Chi tiết')}</td></tr>`))}`;
+    return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng', 'sales.rank'), th('Người thu', 'sales.by'), th('Số khoản', 'sales.n'), th('Số giờ đã bán', 'sales.hours'), th('Doanh số', 'sales.amount'), th('')], sorted('sales', Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([email, r], i) => ({ ...r, email, rank: i + 1 }))).map((r) => h`<tr><td><b>${r.rank}</b></td><td>${uname(r.email)}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('who', r.email, 'Chi tiết')}</td></tr>`))}`;
   },
   pricing() {
     return h`<div class="row"><span class="mut">Giá mới chỉ áp dụng cho giao dịch từ lúc lưu.</span><span class="sp"></span>${can('pricing', 'add') && btn('plan', '', '+ Thêm gói', 'pri')}</div>
@@ -354,13 +364,13 @@ const VIEW = {
     const m = S.data.admins.find((a) => a.id === S.member);
     if (m) {
       const p = m.perms || DEFAULT_PERMS;
-      return h`<div class="row">${btn('back', '', '‹ Quay lại')}</div><div class="card row"><b>${m.email}</b><span class="mut">Admin phụ</span>${staffTag(m)}<span class="sp"></span>${btn('staffpass', m.id, 'Đổi mật khẩu', 'pri')}${btn('sendreset', m.id, 'Gửi link đặt lại MK')}${btn('lockstaff', m.id, m.disabled ? 'Mở khoá' : 'Khoá', m.disabled ? '' : 'bad')}${btn('revoke', m.id, 'Thu hồi quyền', 'bad')}</div>
+      return h`<div class="row">${btn('back', '', '‹ Quay lại')}</div><div class="card row"><b>${uname(m.email)}</b><span class="mut">Admin phụ</span>${accKind(m)}${staffTag(m)}<span class="sp"></span>${btn('staffpass', m.id, 'Đổi mật khẩu', 'pri')}${!isUserAcc(m.email) && btn('sendreset', m.id, 'Gửi link đặt lại MK')}${btn('lockstaff', m.id, m.disabled ? 'Mở khoá' : 'Khoá', m.disabled ? '' : 'bad')}${btn('revoke', m.id, 'Thu hồi quyền', 'bad')}</div>
       <form class="card" data-form="perms"><h2>Quyền được dùng</h2>${Object.entries(MATRIX).map(([sec, acts]) => h`<div class="row" style="padding:9px 0;border-top:1px solid var(--soft)"><b style="width:110px">${PAGES.find((x) => x[0] === sec)[1]}</b>${Object.entries(acts).map(([a, t]) => h`<label class="row"><input type="checkbox" name="${sec}.${a}" ${p[sec]?.[a] ? 'checked' : ''}>${t}</label>`)}</div>`)}<p class="mut">Tắt "Xem" sẽ ẩn mục và tắt mọi quyền trong mục. Quyền này ẩn/hiện nút trên trang; muốn chặn cả ở máy chủ cần siết Firestore Rules.</p><button class="btn pri">Lưu quyền</button></form>`;
     }
-    return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${r.email}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
+    return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${uname(r.email)}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
     ${invites().map((e) => h`<div class="card row"><b>Đang chờ</b><span>${e}</span><span class="mut">Đã gửi link đặt mật khẩu — nhân viên đăng nhập 1 lần là tự được cấp quyền</span><span class="sp"></span>${btn('resendinvite', e, 'Gửi lại link')}${btn('cancelinvite', e, 'Huỷ mời', 'bad')}</div>`)}
-    <div class="row"><span class="mut">Super Admin cố định: ${SUPERS.join(', ')}</span><span class="sp"></span>${btn('staff', '', '+ Thêm nhân viên', 'pri')}</div>
-    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Trạng thái'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${a.email || a.id}</td><td>${isSuperRow(a) ? 'Super Admin' : 'Admin phụ'}</td><td>${staffTag(a)}</td><td>${!isSuperRow(a) && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('staffpass', a.id, 'Đổi MK')}${btn('sendreset', a.id, 'Gửi link MK')}${btn('lockstaff', a.id, a.disabled ? 'Mở khoá' : 'Khoá', a.disabled ? '' : 'bad')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
+    <div class="row"><span class="mut">Super Admin cố định: ${SUPERS.join(', ')}</span><span class="sp"></span>${btn('staffuser', '', '+ Tạo tên đăng nhập', 'pri')}${btn('staff', '', '+ Thêm bằng email')}</div>
+    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Trạng thái'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${uname(a.email) || a.id} ${accKind(a)}</td><td>${isSuperRow(a) ? 'Super Admin' : 'Admin phụ'}</td><td>${staffTag(a)}</td><td>${!isSuperRow(a) && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('staffpass', a.id, 'Đổi MK')}${!isUserAcc(a.email) && btn('sendreset', a.id, 'Gửi link MK')}${btn('lockstaff', a.id, a.disabled ? 'Mở khoá' : 'Khoá', a.disabled ? '' : 'bad')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
   },
   templates() {
     const text = S.data.settings.find((s) => s.id === 'template')?.text || TPL;
@@ -370,13 +380,18 @@ const VIEW = {
   },
   logs() {
     const since = S.f.days ? Date.now() - Number(S.f.days) * DAY : 0;
-    return h`<div class="row">${search('Tìm hành động, tài khoản')}${sel('days', 'Thời gian', [['', 'Tất cả'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${sel('lacc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(S.data.auditLog.map((l) => l.by))].map((e) => [e, e])])}</div>${table([th('Thời gian', 'logs.at'), th('Hoạt động', 'logs.action'), th('Tài khoản', 'logs.by')], sorted('logs', S.data.auditLog.filter((l) => l.at >= since && (!S.f.lacc || l.by === S.f.lacc) && match(l.action, l.by)).sort((a, b) => b.at - a.at)).slice(0, 200).map((l) => h`<tr><td>${dt(l.at)}</td><td>${l.action}</td><td>${l.by}</td></tr>`))}`;
+    return h`<div class="row">${search('Tìm hành động, tài khoản')}${sel('days', 'Thời gian', [['', 'Tất cả'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${sel('lacc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(S.data.auditLog.map((l) => l.by))].map((e) => [e, e])])}</div>${table([th('Thời gian', 'logs.at'), th('Hoạt động', 'logs.action'), th('Tài khoản', 'logs.by')], sorted('logs', S.data.auditLog.filter((l) => l.at >= since && (!S.f.lacc || l.by === S.f.lacc) && match(l.action, l.by)).sort((a, b) => b.at - a.at)).slice(0, 200).map((l) => h`<tr><td>${dt(l.at)}</td><td>${l.action}</td><td>${uname(l.by)}</td></tr>`))}`;
   },
 };
 
+const GOOGLE_G = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+
 function loginView() {
-  return h`<form class="login card" data-form="login"><h1>Anti AI Photo · Admin</h1>${S.err && h`<div class="tag expired" style="white-space:normal">${S.err}</div>`}
-  ${S.user ? h`<div class="mut">UID: ${S.user.uid}</div>${btn('out', '', 'Đăng xuất')}` : h`<input name="email" type="email" placeholder="Email" autocomplete="username" required><input name="password" type="password" placeholder="Mật khẩu" autocomplete="current-password" required><button class="btn pri">Đăng nhập</button><button type="button" class="btn" data-act="google">Đăng nhập với Google</button><button type="button" class="btn" data-act="forgot">Quên mật khẩu</button>`}</form>`;
+  return h`<div class="lwrap"><form class="login card" data-form="login">
+  <div class="lhead"><img class="llogo" src="./logo.svg" alt="Anti AI Photo" width="64" height="64"><h1>Anti AI Photo</h1><p class="mut">Trang quản trị · chỉ dành cho tài khoản được cấp quyền</p></div>
+  ${S.err && h`<div class="tag expired lerr">${S.err}</div>`}
+  ${S.user ? h`<div class="mut" style="text-align:center">UID: ${S.user.uid}</div>${btn('out', '', 'Đăng xuất')}` : h`<label class="lf"><span>Email hoặc tên đăng nhập</span><input name="email" type="text" placeholder="ten@email.com hoặc tendangnhap" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label class="lf"><span>Mật khẩu</span><input name="password" type="password" placeholder="••••••••" autocomplete="current-password" required></label><div class="lrow"><span class="sp"></span><button type="button" class="link" data-act="forgot">Quên mật khẩu?</button></div><button class="btn pri lbtn">Đăng nhập</button><div class="lor"><span>hoặc</span></div><button type="button" class="btn lbtn" data-act="google">${new Safe(GOOGLE_G)}Đăng nhập với Google</button>`}
+  </form><p class="mut lfoot">© ${new Date().getFullYear()} Anti AI Photo</p></div>`;
 }
 
 function render() {
@@ -387,8 +402,8 @@ function render() {
   const count = { keys: S.data.licenses.length, trials: S.data.trials.length, perms: S.data.accessRequests.length || '' };
   let group = '';
   const menu = PAGES.map(([id, label, , g]) => { if (g) group = g; if (!allowed(id)) return ''; const head = group; group = ''; return h`${head && h`<div class="group">${head}</div>`}<button class="menu ${S.page === id ? 'on' : ''}" data-act="page" data-id="${id}">${ic(id)}<span>${label}</span>${count[id] !== undefined && count[id] !== '' && h`<i>${count[id]}</i>`}</button>`; });
-  $('#app').innerHTML = h`<div class="shell"><aside><div class="brand"><div class="logo">${ic('perms')}</div><div><b>Anti AI Photo</b><small>ADMIN</small></div></div>${menu}
-  <div class="foot"><button class="btn" data-act="theme">Sáng / Tối</button><div>${['#2563eb', '#0d8a72', '#7c4fd6'].map((c) => h`<button class="dot" style="background:${c}" data-act="accent" data-id="${c}" aria-label="Đổi màu nút"></button>`)}</div><div class="who">${S.user.email}</div></div></aside>
+  $('#app').innerHTML = h`<div class="shell"><aside><div class="brand"><img class="logo" src="./logo.svg" alt="" width="40" height="40"><div><b>Anti AI Photo</b><small>ADMIN</small></div></div>${menu}
+  <div class="foot"><button class="btn" data-act="theme">Sáng / Tối</button><div>${['#2563eb', '#0d8a72', '#7c4fd6'].map((c) => h`<button class="dot" style="background:${c}" data-act="accent" data-id="${c}" aria-label="Đổi màu nút"></button>`)}</div><div class="who">${uname(S.user.email)}</div></div></aside>
   <main><div class="row"><div><h1>${PAGES.find((p) => p[0] === S.page)[2]}</h1><div class="mut">Cập nhật lúc ${dt(S.at)}</div></div><span class="sp"></span>${S.sup && btn('backup', '', 'Sao lưu JSON', 'top blue')}${btn('refresh', '', 'Làm mới', 'top teal')}${btn('pass', '', 'Đổi mật khẩu', 'top violet')}${btn('out', '', 'Thoát', 'top rose')}</div>
   ${S.err && h`<div class="card tag expired" style="white-space:normal">${S.err}</div>`}
   ${S.missing.length > 0 && h`<div class="card tag expiring" style="white-space:normal">Chưa đọc được: ${S.missing.join(', ')}. Cần thêm Firestore Rules trong file firestore-additions.rules.</div>`}
@@ -563,7 +578,7 @@ const ACT = {
   accent: (c) => setPref('accent', c),
   out: () => store.signOut(),
   google: () => signin(() => store.google()),
-  forgot: async () => { const e = $('[name=email]').value.trim(); if (!e) return toast('Nhập email trước.'); try { await store.reset(e); } catch { /* do not reveal whether the account exists */ } toast('Nếu email có tài khoản, thư đặt lại mật khẩu đã được gửi.'); },
+  forgot: async () => { const e = $('[name=email]').value.trim(); if (!e) return toast('Nhập email trước.'); if (!e.includes('@')) return toast('Tài khoản tên đăng nhập không có email — hãy nhờ Super Admin đổi mật khẩu giúp.'); try { await store.reset(e); } catch { /* do not reveal whether the account exists */ } toast('Nếu email có tài khoản, thư đặt lại mật khẩu đã được gửi.'); },
   pick: (id) => { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); render(); },
   all: () => { const l = keyList(), on = l.every((k) => S.sel.has(k.id)); S.sel = new Set(on ? [] : l.map((k) => k.id)); render(); },
   copykey: (id) => copy(byId('licenses', id).key),
@@ -627,7 +642,7 @@ const ACT = {
   member: (id) => { S.member = id; render(); }, back: () => { S.member = null; render(); },
   grant: (id) => { const r = byId('accessRequests', id); run(async () => { await store.set('admins', id, { email: r.email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }); await store.del('accessRequests', id); }, `Đã cấp quyền cho ${r.email}`); },
   dismiss: (id) => run(() => store.del('accessRequests', id), 'Đã bỏ qua yêu cầu'),
-  revoke: (id) => confirmDlg('Thu hồi quyền Admin?', (byId('admins', id).email || id) + ' sẽ không vào được trang quản trị nữa.', 'Thu hồi quyền', () => { S.member = null; run(() => store.del('admins', id), 'Đã thu hồi quyền'); }),
+  revoke: (id) => confirmDlg('Thu hồi quyền Admin?', (uname(byId('admins', id).email) || id) + ' sẽ không vào được trang quản trị nữa.', 'Thu hồi quyền', () => { S.member = null; run(() => store.del('admins', id), 'Đã thu hồi quyền'); }),
   staff: () => open({ title: 'Thêm nhân viên', ok: 'Tạo và gửi link', body: h`${field('Email đăng nhập', 'email', '', 'type="email" required')}<p class="mut">Hệ thống gửi link đặt mật khẩu và xác minh email. Admin không biết mật khẩu.</p>`,
     submit: (v) => { let msg = ''; run(async () => {
       const email = v.email.trim().toLowerCase();
@@ -643,9 +658,23 @@ const ACT = {
       await store.set('settings', 'invites', { emails: [...new Set([...invites(), email])] });
       msg = `${email} đã có tài khoản — đã gửi link đặt mật khẩu, nhân viên đăng nhập 1 lần là tự được cấp quyền`;
     }, () => msg); } }),
+  staffuser: () => {
+    const gen = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.getRandomValues(new Uint8Array(12))].map((b) => c[b % c.length]).join(''); };
+    open({ title: 'Tạo tài khoản bằng tên đăng nhập', ok: 'Tạo tài khoản', body: h`${field('Tên đăng nhập', 'username', '', 'required minlength="3" maxlength="32" pattern="[a-z0-9][a-z0-9._\\-]{2,31}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="vd: nhanvien01"')}<p class="mut" style="margin-top:-6px">3–32 ký tự: chữ thường không dấu, số, dấu chấm, gạch dưới, gạch ngang.</p>${field('Mật khẩu (tối thiểu 8 ký tự)', 'password', gen(), 'type="text" minlength="8" maxlength="128" autocomplete="off" required')}<p class="mut">Không cần email. Nhân viên đăng nhập bằng <b>tên đăng nhập + mật khẩu</b> này, có thể tự đổi mật khẩu sau khi vào. Quên mật khẩu thì Super Admin bấm "Đổi MK". Tài khoản mới có quyền mặc định, chỉnh ở nút "Phân quyền".</p>`,
+      submit: (v) => {
+        const username = v.username.trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) return toast('Tên đăng nhập không hợp lệ (3–32 ký tự, chữ thường không dấu, số, . _ -).');
+        if (S.data.admins.some((a) => String(a.email || '').toLowerCase() === toLogin(username))) return toast(`Tên đăng nhập "${username}" đã có trong danh sách.`);
+        let copied = false;
+        run(async () => {
+          await store.createStaffUser(username, v.password);
+          try { await navigator.clipboard.writeText(`Trang quản trị: ${location.origin}\nTên đăng nhập: ${username}\nMật khẩu: ${v.password}`); copied = true; } catch { /* clipboard blocked */ }
+        }, () => `Đã tạo tài khoản ${username}${copied ? ' (đã sao chép tên đăng nhập + mật khẩu)' : ''}`);
+      } });
+  },
   sendreset: (id) => { const email = byId('admins', id).email; confirmDlg('Đặt lại mật khẩu?', `Gửi link đặt mật khẩu mới tới ${email}. Nhân viên tự đặt mật khẩu mới qua email, Admin không biết mật khẩu.`, 'Gửi link', () => run(() => store.reset(email), `Đã gửi link đặt lại mật khẩu cho ${email}`), 'pri'); },
   staffpass: (id) => {
-    const a = byId('admins', id), email = a.email || id;
+    const a = byId('admins', id), email = uname(a.email) || id;
     const gen = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.getRandomValues(new Uint8Array(12))].map((b) => c[b % c.length]).join(''); };
     open({ title: 'Đổi mật khẩu nhân viên', ok: 'Đổi mật khẩu', body: h`<p><b>${email}</b></p>${field('Mật khẩu mới (tối thiểu 8 ký tự)', 'next', gen(), 'type="text" minlength="8" maxlength="128" autocomplete="off" required')}${field('Nhập lại mật khẩu mới', 'again', '', 'type="text" minlength="8" maxlength="128" autocomplete="off" required')}<p class="mut">Đã điền sẵn một mật khẩu ngẫu nhiên, có thể sửa. Nhân viên sẽ bị đăng xuất khỏi mọi thiết bị. Gửi mật khẩu cho nhân viên qua kênh riêng và nhắc họ tự đổi lại sau khi đăng nhập.</p>`,
       submit: (v) => {
@@ -657,7 +686,7 @@ const ACT = {
         }, () => `Đã đổi mật khẩu cho ${email}${copied ? ' (đã sao chép mật khẩu mới)' : ''}`);
       } });
   },
-  lockstaff: (id) => { const a = byId('admins', id), email = a.email || id; a.disabled
+  lockstaff: (id) => { const a = byId('admins', id), email = uname(a.email) || id; a.disabled
     ? run(() => store.update('admins', id, { disabled: false, lockedAt: null, lockedBy: null }), `Đã mở khoá nhân viên ${email}`)
     : confirmDlg('Khoá nhân viên?', `${email} sẽ bị đăng xuất và không vào được trang quản trị cho tới khi mở khoá. Phân quyền được giữ nguyên.`, 'Khoá', () => run(() => store.update('admins', id, { disabled: true, lockedAt: NOW, lockedBy: S.user.email }), `Đã khoá nhân viên ${email}`)); },
   resendinvite: (e) => run(() => store.reset(e), `Đã gửi lại link đặt mật khẩu cho ${e}`),
@@ -688,7 +717,7 @@ document.addEventListener('change', (e) => { if (e.target.name === 'key' && e.ta
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = e.target, v = Object.fromEntries(new FormData(f));
-  if (f.dataset.form === 'login') signin(() => store.signIn(v.email.trim().toLowerCase(), v.password));
+  if (f.dataset.form === 'login') signin(() => store.signIn(toLogin(v.email), v.password));
   if (f.dataset.form === 'dlg') S.dlg?.submit?.(v);
   if (f.dataset.form === 'tpl') run(() => store.set('settings', 'template', { text: v.text.slice(0, 2000) }), 'Đã lưu mẫu tin nhắn');
   if (f.dataset.form === 'perms') {
@@ -699,7 +728,7 @@ document.addEventListener('submit', (e) => {
 });
 async function signin(fn) {
   S.err = '';
-  try { await fn(); } catch (e) { S.err = /invalid-credential|wrong-password|user-not-found/.test(e?.code) ? 'Email hoặc mật khẩu không đúng.' : e?.message || 'Đăng nhập thất bại.'; render(); }
+  try { await fn(); } catch (e) { S.err = /invalid-credential|wrong-password|user-not-found|invalid-email/.test(e?.code) ? 'Tài khoản hoặc mật khẩu không đúng.' : /too-many-requests/.test(e?.code) ? 'Thử sai quá nhiều lần, hãy đợi ít phút.' : e?.message || 'Đăng nhập thất bại.'; render(); }
 }
 function setPref(k, v) { try { localStorage.setItem('adm2-' + k, v); } catch { /* private mode */ } if (k === 'theme') document.documentElement.dataset.theme = v; else document.documentElement.style.setProperty('--ac', v); }
 try { for (const k of ['theme', 'accent']) { const v = localStorage.getItem('adm2-' + k); if (v) setPref(k, v); } } catch { /* ignore */ }
@@ -719,10 +748,10 @@ store.watchAuth(async (user) => {
     if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase())) Object.assign(S, { admin: true, sup: true });
     else {
       const a = await store.get('admins', user.uid).catch(() => null);
-      if (a?.disabled) S.err = `Tài khoản ${user.email} đã bị khoá. Hãy liên hệ Super Admin.`;
+      if (a?.disabled) S.err = `Tài khoản ${uname(user.email)} đã bị khoá. Hãy liên hệ Super Admin.`;
       else if (a) Object.assign(S, { admin: true, sup: a.role === 'superadmin', perms: a.perms || DEFAULT_PERMS });
       else {
-        S.err = `Tài khoản ${user.email} chưa được cấp quyền Admin. Hãy báo Super Admin.`;
+        S.err = `Tài khoản ${uname(user.email)} chưa được cấp quyền Admin. Hãy báo Super Admin.`;
         if (user.emailVerified) await store.set('accessRequests', user.uid, { email: String(user.email).toLowerCase(), lastLoginAt: NOW }).catch(() => {});
       }
     }

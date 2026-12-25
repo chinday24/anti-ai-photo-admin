@@ -1,4 +1,4 @@
-// Logic Cloudflare Worker (entry: index.js): phục vụ trang tĩnh + API đổi mật khẩu nhân viên.
+// Logic Cloudflare Worker (entry: index.js): phục vụ trang tĩnh + API đổi mật khẩu / tạo tài khoản tên đăng nhập cho nhân viên.
 // Cần secret FIREBASE_SERVICE_ACCOUNT (nội dung file JSON khoá dịch vụ Firebase) — đặt trong Cloudflare, KHÔNG commit.
 export const PROJECT = 'gen-lang-client-0253106927';
 export const DB_ID = 'ai-studio-remixlogochinh-16427f78-3d2a-4787-a41d-e51a50de8249';
@@ -52,19 +52,61 @@ async function accessToken(sa, fetcher) {
   return (await r.json()).access_token;
 }
 
-export async function staffPassword(req, env, fetcher = fetch) {
-  if (!env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(501, 'Máy chủ chưa được cấu hình đổi mật khẩu (thiếu secret FIREBASE_SERVICE_ACCOUNT trên Cloudflare)');
-  const claims = await verifyIdToken((req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''), fetcher);
-  if (claims.email_verified !== true || !SUPERS.includes(String(claims.email || '').toLowerCase())) throw new HttpError(403, 'Chỉ Super Admin được đổi mật khẩu nhân viên');
-  let body; try { body = await req.json(); } catch { throw new HttpError(400, 'Dữ liệu không hợp lệ'); }
-  const uid = String(body?.uid || ''), password = String(body?.password || '');
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw new HttpError(400, 'Mã nhân viên không hợp lệ');
-  if (password.length < 8 || password.length > 128) throw new HttpError(400, 'Mật khẩu phải từ 8 đến 128 ký tự');
+// Tài khoản "tên đăng nhập" (không có email thật) dùng email nội bộ <tên>@USER_DOMAIN.
+// .invalid là tên miền dành riêng (RFC 2606), không bao giờ là email thật của ai.
+export const USER_DOMAIN = 'nv.anti-ai-photo.invalid';
+export const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
+// Kiểm tra secret + người gọi là Super Admin, đọc body JSON, lấy access token của khoá dịch vụ.
+async function asSuper(req, env, fetcher, what) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(501, `Máy chủ chưa được cấu hình ${what} (thiếu secret FIREBASE_SERVICE_ACCOUNT trên Cloudflare)`);
+  const claims = await verifyIdToken((req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''), fetcher);
+  if (claims.email_verified !== true || !SUPERS.includes(String(claims.email || '').toLowerCase())) throw new HttpError(403, `Chỉ Super Admin được ${what}`);
+  let body; try { body = await req.json(); } catch { throw new HttpError(400, 'Dữ liệu không hợp lệ'); }
   let sa; try { sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT); } catch { throw new HttpError(500, 'Secret FIREBASE_SERVICE_ACCOUNT không phải JSON hợp lệ'); }
   if (sa.project_id && sa.project_id !== PROJECT) throw new HttpError(500, 'Khoá dịch vụ không thuộc project Firebase này');
-  const token = await accessToken(sa, fetcher);
-  const auth = { authorization: `Bearer ${token}` };
+  return { claims, body: body || {}, sa };
+}
+const checkPassword = (p) => { if (p.length < 8 || p.length > 128) throw new HttpError(400, 'Mật khẩu phải từ 8 đến 128 ký tự'); };
+
+export async function staffCreate(req, env, fetcher = fetch) {
+  const { claims, body, sa } = await asSuper(req, env, fetcher, 'tạo tài khoản nhân viên');
+  const username = String(body.username || '').trim().toLowerCase(), password = String(body.password || '');
+  if (!USERNAME_RE.test(username)) throw new HttpError(400, 'Tên đăng nhập 3–32 ký tự, chỉ gồm chữ thường không dấu, số, dấu chấm, gạch dưới, gạch ngang và bắt đầu bằng chữ/số');
+  checkPassword(password);
+  const email = `${username}@${USER_DOMAIN}`;
+  const auth = { authorization: `Bearer ${await accessToken(sa, fetcher)}` };
+  const idt = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts`;
+
+  // emailVerified: true vì Firestore Rules yêu cầu email_verified (email nội bộ không nhận thư được)
+  const r = await fetcher(idt, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ email, password, emailVerified: true, displayName: username }) });
+  if (!r.ok) {
+    const msg = (await r.json().catch(() => null))?.error?.message || '';
+    if (/EMAIL_EXISTS|DUPLICATE_EMAIL/.test(msg)) throw new HttpError(409, `Tên đăng nhập "${username}" đã tồn tại`);
+    if (/WEAK_PASSWORD/.test(msg)) throw new HttpError(400, 'Mật khẩu quá yếu');
+    throw new HttpError(500, 'Firebase từ chối tạo tài khoản' + (msg ? ` (${msg})` : ''));
+  }
+  const uid = (await r.json()).localId;
+  if (!uid) throw new HttpError(500, 'Firebase không trả về mã tài khoản');
+
+  const doc = await fetcher(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/${DB_ID}/documents/admins?documentId=${encodeURIComponent(uid)}`, {
+    method: 'POST', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ fields: { email: { stringValue: email }, role: { stringValue: 'admin' }, addedBy: { stringValue: claims.sub }, createdAt: { timestampValue: new Date().toISOString() } } }),
+  });
+  if (!doc.ok) {
+    // không để lại tài khoản đăng nhập mồ côi
+    await fetcher(`${idt}:delete`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ localId: uid }) }).catch(() => {});
+    throw new HttpError(500, 'Không ghi được danh sách nhân viên, đã huỷ tạo tài khoản');
+  }
+  return { ok: true, uid, username };
+}
+
+export async function staffPassword(req, env, fetcher = fetch) {
+  const { body, sa } = await asSuper(req, env, fetcher, 'đổi mật khẩu nhân viên');
+  const uid = String(body.uid || ''), password = String(body.password || '');
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw new HttpError(400, 'Mã nhân viên không hợp lệ');
+  checkPassword(password);
+  const auth = { authorization: `Bearer ${await accessToken(sa, fetcher)}` };
 
   // chỉ đổi được tài khoản đang nằm trong danh sách nhân viên, không đụng Super Admin
   const doc = await fetcher(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/${DB_ID}/documents/admins/${uid}`, { headers: auth });
@@ -91,10 +133,11 @@ export async function staffPassword(req, env, fetcher = fetch) {
 export const handler = {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (url.pathname === '/api/staff-password') {
+    const api = { '/api/staff-password': staffPassword, '/api/staff-create': staffCreate }[url.pathname];
+    if (api) {
       if (req.method !== 'POST') return json(405, { error: 'Method not allowed' });
       if (req.headers.get('origin') && req.headers.get('origin') !== url.origin) return json(403, { error: 'Sai nguồn gửi' });
-      try { return json(200, await staffPassword(req, env)); } catch (e) { return json(e.status || 500, { error: e.status ? e.message : 'Lỗi máy chủ' }); }
+      try { return json(200, await api(req, env)); } catch (e) { return json(e.status || 500, { error: e.status ? e.message : 'Lỗi máy chủ' }); }
     }
     return env.ASSETS.fetch(req);
   },
