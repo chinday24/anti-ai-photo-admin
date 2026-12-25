@@ -232,12 +232,37 @@ function download(name, text, type) {
 }
 
 /* ---------- list filtering / sorting ---------- */
-function sorted(list, getters) {
-  const [col, dir] = S.sort[S.page] || [];
-  const g = getters[col];
-  return g ? [...list].sort((a, b) => { const x = g(a), y = g(b); return (typeof x === 'string' ? x.localeCompare(y, 'vi') : x - y) * dir; }) : list;
+// SortHeader dùng chung cho mọi bảng: S.sort[bảng] = [cột, 1 | -1]. Mỗi bảng chỉ có một cột đang xếp.
+const paidBy = (c) => S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0);
+const hoursOf = (p) => p.lifetime ? Infinity : p.hours || 0;
+const span0 = (p) => p.hours || Infinity; // Vĩnh viễn dài nhất
+const SORT = {
+  keys: { key: (k) => k.key, cust: (k) => k.label || '', exp: (k) => k.isLifetime ? Infinity : k.expiresAt || 0, dev: (k) => (k.boundDevices || []).length, state: (k) => STATE_TEXT[health(k)] },
+  cust: { name: (c) => c.name, contact: (c) => c.contact || '', keys: (c) => c.keys.length, paid: (c) => paidBy(c) },
+  trials: { machine: (t) => t.machineId || t.id, exp: (t) => t.expiresAt || 0, state: (t) => STATE_TEXT[trialState(t)] },
+  revenue: { at: (p) => p.at, cust: (p) => p.customer || '', key: (p) => p.key, kind: (p) => kind(p), hours: hoursOf, amount: (p) => p.amount, by: (p) => p.byEmail },
+  sales: { rank: (r) => r.rank, by: (r) => r.email, n: (r) => r.n, hours: (r) => r.h, amount: (r) => r.a },
+  plans: { order: (p) => p.pos, name: (p) => p.name, hours: span0, price: (p) => p.price },
+  prices: { at: (p) => p.at, name: (p) => p.name, from: (p) => p.from, to: (p) => p.to, by: (p) => p.by },
+  admins: { email: (a) => a.email || a.id, role: (a) => a.role || '' },
+  logs: { at: (l) => l.at, action: (l) => l.action, by: (l) => l.by },
+  bought: { at: (p) => p.at, key: (p) => p.key, kind: (p) => kind(p), hours: hoursOf, amount: (p) => p.amount, by: (p) => p.byEmail },
+  ckeys: { key: (k) => k.key, exp: (k) => k.isLifetime ? Infinity : k.expiresAt || 0, dev: (k) => (k.boundDevices || []).length, state: (k) => STATE_TEXT[health(k)] },
+  sale: { at: (p) => p.at, type: (p) => saleType(p), len: hoursOf, cust: (p) => p.customer || '', key: (p) => p.key, amount: (p) => p.amount },
+};
+function sorted(table, list) {
+  const [col, dir] = S.sort[table] || [], get = SORT[table][col];
+  if (!get) return list;
+  return [...list].sort((a, b) => {
+    const x = get(a), y = get(b);
+    return dir * (typeof x === 'number' ? (x === y ? 0 : x - y) : String(x).localeCompare(String(y), undefined, { numeric: true }));
+  });
 }
-const th = (label, col) => col ? h`<th data-act="sort" data-id="${col}">${label} ↕</th>` : h`<th>${label}</th>`;
+const th = (label, id, style = '') => {
+  if (!id) return h`<th style="${style}">${label}</th>`;
+  const [table, col] = id.split('.'), [on, dir] = S.sort[table] || [], state = on === col ? (dir > 0 ? 'asc' : 'desc') : '';
+  return h`<th style="${style}" aria-sort="${state === 'asc' ? 'ascending' : state === 'desc' ? 'descending' : 'none'}"><button type="button" class="sorth ${state}" data-act="sort" data-id="${id}">${label}<svg width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path class="u" d="M4 0l4 5H0z"/><path class="d" d="M4 13L0 8h8z"/></svg></button></th>`;
+};
 const sel = (name, label, opts) => h`<select data-f="${name}" aria-label="${label}">${opts.map(([v, t]) => h`<option value="${v}" ${S.f[name] === v ? 'selected' : ''}>${label}: ${t}</option>`)}</select>`;
 const stat = (label, value, color) => h`<div class="card stat" style="--c:${color || 'var(--ac)'}"><span class="mut">${label}</span><b>${value}</b></div>`;
 const chips = (items) => h`<div class="row">${items.map(([v, t, n]) => h`<button class="btn chip ${(S.f.state || '') === v ? 'on' : ''}" data-act="chip" data-id="${v}">${t} ${n}</button>`)}</div>`;
@@ -257,7 +282,7 @@ function keyList() {
     if (S.f.exp && (k.isLifetime || d <= 0 || d > Number(S.f.exp) * DAY)) return false;
     return match(k.key, k.label, ...(k.boundDevices || []));
   });
-  return sorted(list, { key: (k) => k.key, cust: (k) => k.label || '', exp: (k) => k.isLifetime ? 9e15 : k.expiresAt || 0, dev: (k) => (k.boundDevices || []).length, state: (k) => health(k) });
+  return sorted('keys', list);
 }
 
 /* ---------- pages ---------- */
@@ -269,7 +294,7 @@ const VIEW = {
     <div class="row">${chips([['', 'Tất cả', all.length], ['active', 'Hoạt động', n('active') + n('expiring')], ['expiring', 'Sắp hết hạn', n('expiring')], ['expired', 'Hết hạn', n('expired')], ['revoked', 'Đã khoá', n('revoked')]])}<span class="sp"></span>${can('keys', 'create') && btn('new', '', '+ Tạo License Key', 'pri')}</div>
     <div class="row">${search('Tìm KEY, khách hàng hoặc mã CPU')}${sel('cust', 'Khách', [['', 'Tất cả'], ...customers().map((c) => [c.id, c.name])])}${sel('dev', 'Thiết bị', [['', 'Tất cả'], ['none', 'Chưa gắn'], ['full', 'Đã đủ máy']])}${sel('exp', 'Hết hạn', [['', 'Mọi lúc'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${btn('clear', '', 'Xoá lọc', 'bad')}</div>
     <div class="row"><span class="mut">Hiển thị ${list.length} / ${all.length} KEY · Đã chọn ${S.sel.size}</span><span class="sp"></span>${btn('hide', '', S.hide ? 'Hiện mã KEY' : 'Ẩn mã KEY')}${can('keys', 'export') && btn('xkeys', '', 'Xuất Excel', 'ok')}${can('keys', 'lock') && btn('bulk', '', 'Khoá hàng loạt', '', !S.sel.size)}</div>
-    ${table([h`<th><input type="checkbox" data-act="all" aria-label="Chọn tất cả" ${list.length && list.every((k) => S.sel.has(k.id)) ? 'checked' : ''}></th>`, th('Mã KEY', 'key'), th('Khách hàng', 'cust'), th('Thời hạn', 'exp'), th('Thiết bị', 'dev'), th('Trạng thái', 'state'), th('Thao tác')], list.map((k, i) => {
+    ${table([h`<th><input type="checkbox" data-act="all" aria-label="Chọn tất cả" ${list.length && list.every((k) => S.sel.has(k.id)) ? 'checked' : ''}></th>`, th('Mã KEY', 'keys.key'), th('Khách hàng', 'keys.cust'), th('Thời hạn', 'keys.exp'), th('Thiết bị', 'keys.dev'), th('Trạng thái', 'keys.state'), th('Thao tác')], list.map((k, i) => {
       const dev = k.boundDevices || [], hs = health(k);
       return h`<tr><td><input type="checkbox" data-act="pick" data-id="${k.id}" aria-label="Chọn" ${S.sel.has(k.id) ? 'checked' : ''}></td>
       <td><b>${S.hide ? k.key.slice(0, 4) + '-••••-••••' : k.key}</b><div class="row"><span class="mut">#${i + 1}</span>${btn('copykey', k.id, 'Chép')}</div></td>
@@ -283,7 +308,7 @@ const VIEW = {
   customers() {
     const list = customers().filter((c) => match(c.name, c.code, c.contact, ...c.keys.map((k) => k.key)) && (!S.f.nk || (S.f.nk === '1' ? c.keys.length === 1 : c.keys.length > 1)));
     return h`<div class="row">${search('Tìm tên, mã KH, liên hệ, mã KEY')}${sel('nk', 'Số KEY', [['', 'Tất cả'], ['1', '1 KEY'], ['2', 'Từ 2 KEY']])}${can('customers', 'edit') && btn('cust', '', '+ Thêm khách', 'pri')}${can('customers', 'export') && btn('xcust', '', 'Xuất Excel', 'ok')}</div>
-    ${table([th('Khách hàng'), th('Liên hệ'), th('KEY'), th('Đã thu'), th('Thao tác')], list.map((c) => h`<tr><td>${c.pinned ? '★ ' : ''}<b>${c.name}</b><div class="mut">${c.code}</div></td><td>${c.contact || '—'}</td><td>${c.keys.length} KEY</td><td>${can('revenue') ? money(S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0)) : '—'}</td>
+    ${table([th('Khách hàng', 'cust.name'), th('Liên hệ', 'cust.contact'), th('KEY', 'cust.keys'), th('Đã thu', can('revenue') && 'cust.paid'), th('Thao tác')], sorted('cust', list).map((c) => h`<tr><td>${c.pinned ? '★ ' : ''}<b>${c.name}</b><div class="mut">${c.code}</div></td><td>${c.contact || '—'}</td><td>${c.keys.length} KEY</td><td>${can('revenue') ? money(S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0)) : '—'}</td>
     <td><div class="row">${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', 'pri', !c.keys.length)}${S.sup && btn('cundo', c.id, '↶ Hoàn cộng giờ', 'warn', !lastKey(c))}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ ghim' : 'Ghim')}`}</div></td></tr>`))}`;
   },
   trials() {
@@ -291,7 +316,7 @@ const VIEW = {
     const list = all.filter((t) => (!S.f.state || trialState(t) === S.f.state) && match(t.machineId || t.id, t.cpuLabel));
     return h`<div class="stats">${stat('Tổng máy', all.length)}${stat('Đang dùng thử', n('active'), 'var(--ok)')}${stat('Đã hết giờ', n('expired'), 'var(--wn)')}${stat('Đã khoá', n('blocked'), 'var(--bad)')}</div>
     ${chips([['', 'Tất cả', all.length], ['active', 'Đang dùng thử', n('active')], ['expired', 'Hết giờ', n('expired')], ['blocked', 'Đã khoá', n('blocked')]])}<div class="row">${search('Tìm theo mã máy hoặc cấu hình')}</div>
-    ${table([th('Máy'), th('Hạn'), th('Trạng thái'), th('Thao tác')], list.map((t) => h`<tr><td><b>${t.machineId || t.id}</b><div class="mut">${t.cpuLabel}</div></td><td>${dt(t.expiresAt)}<div class="mut">${left(t.expiresAt || 0)}</div></td><td><span class="tag ${trialState(t)}">${STATE_TEXT[trialState(t)]}</span></td>
+    ${table([th('Máy', 'trials.machine'), th('Hạn', 'trials.exp'), th('Trạng thái', 'trials.state'), th('Thao tác')], sorted('trials', list).map((t) => h`<tr><td><b>${t.machineId || t.id}</b><div class="mut">${t.cpuLabel}</div></td><td>${dt(t.expiresAt)}<div class="mut">${left(t.expiresAt || 0)}</div></td><td><span class="tag ${trialState(t)}">${STATE_TEXT[trialState(t)]}</span></td>
     <td><div class="row">${can('trials', 'time') && h`${btn('ttime', t.id, 'Thời gian')}${btn('treset', t.id, 'Reset 1h')}`}${can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Tạo KEY', 'pri')}${can('trials', 'lock') && btn('tblock', t.id, t.blocked ? 'Mở khoá' : 'Khoá máy', t.blocked ? 'ok' : 'warn')}${S.sup && btn('tdel', t.id, 'Xoá', 'bad')}</div></td></tr>`))}`;
   },
   revenue() {
@@ -301,19 +326,19 @@ const VIEW = {
     const ok = list.filter((p) => !p.refunded);
     return h`<div class="stats">${stat('Doanh thu đã ghi nhận', money(ok.reduce((a, p) => a + p.amount, 0)))}${stat('Số khoản thu', ok.length, 'var(--ok)')}${stat('Tổng giờ khách đã mua', ok.reduce((a, p) => a + (p.hours || 0), 0) + ' giờ', 'var(--wn)')}${stat('Đã hoàn tiền', money(list.filter((p) => p.refunded).reduce((a, p) => a + p.amount, 0)), 'var(--bad)')}</div>
     <div class="row">${search('Tìm khách, KEY, người thu')}${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}${sel('acc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(mine.map((p) => p.byEmail))].map((e) => [e, e])])}<span class="sp"></span>${btn('xrev', '', 'Xuất Excel', 'ok')}${btn('addpay', '', '+ Ghi nhận khoản thu', 'pri')}</div>
-    ${table([th('Ngày'), th('Khách hàng'), th('KEY'), th('Loại'), th('Số giờ'), th('Thành tiền'), th('Người thu'), th('Thao tác')], list.map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td>${kind(p)}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${p.refunded ? h`<s>${money(p.amount)}</s> <span class="tag expired">Hoàn tiền</span>` : money(p.amount)}</td><td>${p.byEmail}</td><td>${S.sup && h`<div class="row">${!p.refunded && btn('refund', p.id, 'Hoàn tiền')}${btn('delpay', p.id, 'Xoá khoản thu', 'bad')}</div>`}</td></tr>`))}`;
+    ${table([th('Ngày', 'revenue.at'), th('Khách hàng', 'revenue.cust'), th('KEY', 'revenue.key'), th('Loại', 'revenue.kind'), th('Số giờ', 'revenue.hours'), th('Thành tiền', 'revenue.amount'), th('Người thu', 'revenue.by'), th('Thao tác')], sorted('revenue', list).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td>${kind(p)}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${p.refunded ? h`<s>${money(p.amount)}</s> <span class="tag expired">Hoàn tiền</span>` : money(p.amount)}</td><td>${p.byEmail}</td><td>${S.sup && h`<div class="row">${!p.refunded && btn('refund', p.id, 'Hoàn tiền')}${btn('delpay', p.id, 'Xoá khoản thu', 'bad')}</div>`}</td></tr>`))}`;
   },
   sales() {
     const by = {};
     S.data.payments.filter((p) => !p.refunded && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month)).forEach((p) => { const r = (by[p.byEmail] ||= { n: 0, h: 0, a: 0, list: [] }); r.n++; r.h += p.hours || 0; r.a += p.amount; r.list.push(p); });
     const months = [...new Set(S.data.payments.map((p) => ym(p.at)))].sort().reverse();
-    return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng'), th('Người thu'), th('Số khoản'), th('Số giờ đã bán'), th('Doanh số'), th('')], Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([e, r], i) => h`<tr><td><b>${i + 1}</b></td><td>${e}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('who', e, 'Chi tiết')}</td></tr>`))}`;
+    return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng', 'sales.rank'), th('Người thu', 'sales.by'), th('Số khoản', 'sales.n'), th('Số giờ đã bán', 'sales.hours'), th('Doanh số', 'sales.amount'), th('')], sorted('sales', Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([email, r], i) => ({ ...r, email, rank: i + 1 }))).map((r) => h`<tr><td><b>${r.rank}</b></td><td>${r.email}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('who', r.email, 'Chi tiết')}</td></tr>`))}`;
   },
   pricing() {
     return h`<div class="row"><span class="mut">Giá mới chỉ áp dụng cho giao dịch từ lúc lưu.</span><span class="sp"></span>${can('pricing', 'add') && btn('plan', '', '+ Thêm gói', 'pri')}</div>
     ${can('pricing', 'edit') && (() => { const l = sortedPlans(), i = l.findIndex((p) => p.id === S.pickPlan); return h`<div class="row">${btn('up', S.pickPlan || '', '↑ Lên', '', i <= 0)}${btn('down', S.pickPlan || '', '↓ Xuống', '', i < 0 || i === l.length - 1)}${btn('autosort', '', 'Tự sắp xếp theo thời hạn')}<span class="mut">${i < 0 ? 'Chọn một gói ở cột Thứ tự rồi bấm ↑ ↓.' : `Đang chọn: ${l[i].name}`}</span></div>`; })()}
-    ${table([th('Thứ tự'), th('Gói'), th('Thời hạn'), th('Giá bán'), th('Thao tác')], sortedPlans().map((p, i) => h`<tr><td><label class="row" style="flex-wrap:nowrap;cursor:pointer">${can('pricing', 'edit') && h`<input type="radio" name="pickplan" data-act="pickplan" data-id="${p.id}" aria-label="Chọn ${p.name}" ${S.pickPlan === p.id ? 'checked' : ''}>`}<b>${i + 1}</b></label></td><td>${p.name}</td><td>${p.hours ? durText(p.hours) : 'Vĩnh viễn'}</td><td><b>${money(p.price)}</b>${oddPrice(p) && h`<div class="tag expiring" style="white-space:normal">Rẻ hơn gói ngắn hơn, kiểm tra lại</div>`}</td><td><div class="row">${can('pricing', 'edit') && btn('plan', p.id, 'Sửa')}${can('pricing', 'delete') && btn('delplan', p.id, 'Xoá', 'bad')}</div></td></tr>`), 'Chưa có gói giá — bấm "Thêm gói"')}
-    ${S.sup && h`<h2>Lịch sử giá</h2>${table([th('Thời gian'), th('Gói'), th('Giá cũ'), th('Giá mới'), th('Người sửa')], [...S.data.priceHistory].sort((a, b) => b.at - a.at).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.name}</td><td>${money(p.from)}</td><td>${money(p.to)}</td><td>${p.by}</td></tr>`))}`}`;
+    ${table([th('Thứ tự', 'plans.order'), th('Gói', 'plans.name'), th('Thời hạn', 'plans.hours'), th('Giá bán', 'plans.price'), th('Thao tác')], sorted('plans', sortedPlans().map((p, i) => ({ ...p, pos: i + 1 }))).map((p) => h`<tr><td><label class="row" style="flex-wrap:nowrap;cursor:pointer">${can('pricing', 'edit') && h`<input type="radio" name="pickplan" data-act="pickplan" data-id="${p.id}" aria-label="Chọn ${p.name}" ${S.pickPlan === p.id ? 'checked' : ''}>`}<b>${p.pos}</b></label></td><td>${p.name}</td><td>${p.hours ? durText(p.hours) : 'Vĩnh viễn'}</td><td><b>${money(p.price)}</b>${oddPrice(p) && h`<div class="tag expiring" style="white-space:normal">Rẻ hơn gói ngắn hơn, kiểm tra lại</div>`}</td><td><div class="row">${can('pricing', 'edit') && btn('plan', p.id, 'Sửa')}${can('pricing', 'delete') && btn('delplan', p.id, 'Xoá', 'bad')}</div></td></tr>`), 'Chưa có gói giá — bấm "Thêm gói"')}
+    ${S.sup && h`<h2>Lịch sử giá</h2>${table([th('Thời gian', 'prices.at'), th('Gói', 'prices.name'), th('Giá cũ', 'prices.from'), th('Giá mới', 'prices.to'), th('Người sửa', 'prices.by')], sorted('prices', [...S.data.priceHistory].sort((a, b) => b.at - a.at)).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.name}</td><td>${money(p.from)}</td><td>${money(p.to)}</td><td>${p.by}</td></tr>`))}`}`;
   },
   perms() {
     const m = S.data.admins.find((a) => a.id === S.member);
@@ -324,7 +349,7 @@ const VIEW = {
     }
     return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${r.email}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
     <div class="row"><span class="mut">Super Admin cố định: ${SUPERS.join(', ')}</span><span class="sp"></span>${btn('staff', '', '+ Thêm nhân viên', 'pri')}</div>
-    ${table([th('Tài khoản'), th('Vai trò'), th('Thao tác')], S.data.admins.map((a) => h`<tr><td>${a.email || a.id}</td><td>${a.role === 'superadmin' ? 'Super Admin' : 'Admin phụ'}</td><td>${a.role !== 'superadmin' && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
+    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${a.email || a.id}</td><td>${a.role === 'superadmin' ? 'Super Admin' : 'Admin phụ'}</td><td>${a.role !== 'superadmin' && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
   },
   templates() {
     const text = S.data.settings.find((s) => s.id === 'template')?.text || TPL;
@@ -334,7 +359,7 @@ const VIEW = {
   },
   logs() {
     const since = S.f.days ? Date.now() - Number(S.f.days) * DAY : 0;
-    return h`<div class="row">${search('Tìm hành động, tài khoản')}${sel('days', 'Thời gian', [['', 'Tất cả'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${sel('lacc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(S.data.auditLog.map((l) => l.by))].map((e) => [e, e])])}</div>${table([th('Thời gian'), th('Hoạt động'), th('Tài khoản')], S.data.auditLog.filter((l) => l.at >= since && (!S.f.lacc || l.by === S.f.lacc) && match(l.action, l.by)).sort((a, b) => b.at - a.at).slice(0, 200).map((l) => h`<tr><td>${dt(l.at)}</td><td>${l.action}</td><td>${l.by}</td></tr>`))}`;
+    return h`<div class="row">${search('Tìm hành động, tài khoản')}${sel('days', 'Thời gian', [['', 'Tất cả'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${sel('lacc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(S.data.auditLog.map((l) => l.by))].map((e) => [e, e])])}</div>${table([th('Thời gian', 'logs.at'), th('Hoạt động', 'logs.action'), th('Tài khoản', 'logs.by')], sorted('logs', S.data.auditLog.filter((l) => l.at >= since && (!S.f.lacc || l.by === S.f.lacc) && match(l.action, l.by)).sort((a, b) => b.at - a.at)).slice(0, 200).map((l) => h`<tr><td>${dt(l.at)}</td><td>${l.action}</td><td>${l.by}</td></tr>`))}`;
   },
 };
 
@@ -480,19 +505,18 @@ function undoDialog(k) {
 // Hộp lịch sử bán của một người: lọc theo loại, bấm tiêu đề để xếp tăng/giảm, số tiền ở cột ngoài cùng.
 const saleType = (p) => p.lifetime ? 'Vĩnh viễn' : p.hours < 24 ? 'Gói lẻ giờ' : 'Gói ngày';
 const saleLength = (p) => p.lifetime ? 'Vĩnh viễn' : p.hours < 24 ? `${p.hours} giờ` : `${Math.floor(p.hours / 24)} ngày${p.hours % 24 ? ` ${p.hours % 24} giờ` : ''}`;
-const SALE_COLS = [['at', 'Ngày giờ', (p) => p.at], ['type', 'Loại', saleType], ['len', 'Thời lượng', (p) => p.lifetime ? 9e9 : p.hours], ['cust', 'Khách hàng', (p) => p.customer || ''], ['key', 'Mã KEY', (p) => p.key], ['amount', 'Số tiền', (p) => p.amount]];
-let saleView = { email: '', type: '', col: 'at', dir: -1 };
+const SALE_COLS = [['at', 'Ngày giờ'], ['type', 'Loại'], ['len', 'Thời lượng'], ['cust', 'Khách hàng'], ['key', 'Mã KEY'], ['amount', 'Số tiền']];
+let saleView = { email: '', type: '' };
 function salesDialog(email) {
-  if (saleView.email !== email) saleView = { email, type: '', col: 'at', dir: -1 };
-  const { type, col, dir } = saleView;
+  if (saleView.email !== email) { saleView = { email, type: '' }; delete S.sort.sale; }
+  const { type } = saleView;
   const all = S.data.payments.filter((p) => !p.refunded && p.byEmail === email && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month));
-  const get = SALE_COLS.find((c) => c[0] === col)[2];
-  const list = all.filter((p) => !type || saleType(p) === type).sort((a, b) => { const x = get(a), y = get(b); return dir * (typeof x === 'number' ? x - y : x.localeCompare(y, 'vi')) || b.at - a.at; });
+  const list = sorted('sale', all.filter((p) => !type || saleType(p) === type).sort((a, b) => b.at - a.at));
   const sum = (l) => l.reduce((a, p) => a + p.amount, 0);
   const chip = (t, label, l) => h`<button type="button" class="btn chip ${type === t ? 'on' : ''}" data-act="stype" data-id="${t}">${label}: ${l.length} đơn · ${money(sum(l))}</button>`;
   const right = 'text-align:right';
-  open({ title: `Chi tiết bán · ${email}`, wide: true, body: h`<div class="row">${chip('', 'Tất cả', all)}${['Gói lẻ giờ', 'Gói ngày', 'Vĩnh viễn'].map((t) => { const l = all.filter((p) => saleType(p) === t); return l.length > 0 && chip(t, t, l); })}</div>
-    <div class="tw" style="max-height:55vh;overflow:auto"><table><thead><tr><th>STT</th>${SALE_COLS.map(([id, label]) => h`<th data-act="ssort" data-id="${id}" style="cursor:pointer;white-space:nowrap;${id === 'amount' ? right : ''}">${label} ${col === id ? (dir > 0 ? '▲' : '▼') : '↕'}</th>`)}</tr></thead>
+  open({ redraw: () => salesDialog(email), title: `Chi tiết bán · ${email}`, wide: true, body: h`<div class="row">${chip('', 'Tất cả', all)}${['Gói lẻ giờ', 'Gói ngày', 'Vĩnh viễn'].map((t) => { const l = all.filter((p) => saleType(p) === t); return l.length > 0 && chip(t, t, l); })}</div>
+    <div class="tw" style="max-height:55vh;overflow:auto"><table><thead><tr><th>STT</th>${SALE_COLS.map(([id, label]) => th(label, 'sale.' + id, id === 'amount' ? right : ''))}</tr></thead>
     <tbody>${list.map((p, i) => h`<tr><td>${i + 1}</td><td>${dt(p.at)}</td><td>${saleType(p)}</td><td>${saleLength(p)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td style="${right};white-space:nowrap"><b>${money(p.amount)}</b></td></tr>`)}
     <tr><td colspan="6"><b>Tổng ${list.length} đơn</b></td><td style="${right};white-space:nowrap"><b>${money(sum(list))}</b></td></tr></tbody></table></div>` });
 }
@@ -509,13 +533,19 @@ function movePlan(id, step) {
   const list = sortedPlans(), i = list.findIndex((p) => p.id === id), j = i + step;
   if (i < 0 || j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j], list[i]];
+  delete S.sort.plans;
   return run(() => saveOrder(list), 'Đã đổi thứ tự gói');
 }
 const ACT = {
   page: (id) => { S.page = id; S.q = ''; S.f = {}; S.sel.clear(); S.member = null; render(); },
   chip: (id) => { S.f.state = id; render(); },
   clear: () => { S.q = ''; S.f = {}; render(); },
-  sort: (id) => { const [c, d] = S.sort[S.page] || []; S.sort[S.page] = [id, c === id ? -d : 1]; render(); },
+  sort: (id) => {
+    const [table, col] = id.split('.'), [on, dir] = S.sort[table] || [];
+    S.sort[table] = [col, on === col ? -dir : 1];
+    render();
+    S.dlg?.redraw?.();
+  },
   close, refresh: () => load().then(() => toast('Đã làm mới dữ liệu')),
   hide: () => { S.hide = !S.hide; render(); },
   theme: () => setPref('theme', document.documentElement.dataset.theme === 'dark' ? '' : 'dark'),
@@ -541,13 +571,12 @@ const ACT = {
   autosort: () => run(() => saveOrder([...S.data.plans].sort((a, b) => span(a) - span(b) || a.price - b.price)), 'Đã tự sắp xếp theo thời hạn'),
   who: (id) => salesDialog(id),
   stype: (id) => { saleView.type = id; salesDialog(saleView.email); },
-  ssort: (id) => { saleView.dir = saleView.col === id ? -saleView.dir : id === 'at' || id === 'amount' ? -1 : 1; saleView.col = id; salesDialog(saleView.email); },
   step: (id) => { const f = $('#modal form'); if (f.life.value) return; f.hours.value = Math.max(1, digits(f.hours.value) + Number(id)); sync(f, 'hours'); },
   seed: () => run(async () => { for (const [id, name, hours, price] of DEFAULT_PLANS) await store.set('plans', id, { name, hours, price }); }, 'Đã thêm bảng giá mẫu — hãy sửa lại giá thật ở mục Bảng giá'),
   addpay: () => paymentDialog(),
   history: (id) => {
     const c = customers().find((x) => x.id === id), list = S.data.payments.filter((p) => custId(p.customer || '') === id && (S.sup || p.by === S.user.uid)).sort((a, b) => b.at - a.at), ok = list.filter((p) => !p.refunded);
-    open({ title: `Lịch sử mua · ${c.name} (${c.code})`, wide: true, body: h`<p><b>Tổng đã mua: ${ok.reduce((a, p) => a + (p.hours || 0), 0)} giờ · Tổng đã trả: ${money(ok.reduce((a, p) => a + p.amount, 0))}</b></p>${table([th('Ngày'), th('Mã key'), th('Loại'), th('Số giờ'), th('Số tiền'), th('Người cộng')], list.map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.key}</td><td>${kind(p)}${p.refunded ? ' (hoàn tiền)' : ''}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${money(p.amount)}</td><td>${p.byEmail}</td></tr>`))}` });
+    open({ redraw: () => ACT.history(id), title: `Lịch sử mua · ${c.name} (${c.code})`, wide: true, body: h`<p><b>Tổng đã mua: ${ok.reduce((a, p) => a + (p.hours || 0), 0)} giờ · Tổng đã trả: ${money(ok.reduce((a, p) => a + p.amount, 0))}</b></p>${table([th('Ngày', 'bought.at'), th('Mã key', 'bought.key'), th('Loại', 'bought.kind'), th('Số giờ', 'bought.hours'), th('Số tiền', 'bought.amount'), th('Người cộng', 'bought.by')], sorted('bought', list).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.key}</td><td>${kind(p)}${p.refunded ? ' (hoàn tiền)' : ''}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${money(p.amount)}</td><td>${p.byEmail}</td></tr>`))}` });
   },
   new: (id) => createDialog(id ? byId('trials', id)?.machineId || id : ''),
   renew: (id) => renewDialog([byId('licenses', id)]),
@@ -566,7 +595,7 @@ const ACT = {
   },
   pin: (id) => { const c = customers().find((x) => x.id === id); run(() => store.set('customers', id, { name: c.name, contact: c.contact, pinned: !c.pinned }), 'Đã cập nhật ghim'); },
   hours: (id) => renewDialog(customers().find((x) => x.id === id).keys),
-  ckeys: (id) => { const c = customers().find((x) => x.id === id); open({ title: 'KEY của khách: ' + c.name, wide: true, body: table([th('Mã KEY'), th('Thời hạn'), th('Thiết bị'), th('Trạng thái')], c.keys.map((k) => h`<tr><td><b>${k.key}</b></td><td>${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}</td><td>${(k.boundDevices || []).length}/${k.maxDevices || 1}</td><td><span class="tag ${health(k)}">${STATE_TEXT[health(k)]}</span></td></tr>`)) }); },
+  ckeys: (id) => { const c = customers().find((x) => x.id === id); open({ redraw: () => ACT.ckeys(id), title: 'KEY của khách: ' + c.name, wide: true, body: table([th('Mã KEY', 'ckeys.key'), th('Thời hạn', 'ckeys.exp'), th('Thiết bị', 'ckeys.dev'), th('Trạng thái', 'ckeys.state')], sorted('ckeys', c.keys).map((k) => h`<tr><td><b>${k.key}</b></td><td>${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}</td><td>${(k.boundDevices || []).length}/${k.maxDevices || 1}</td><td><span class="tag ${health(k)}">${STATE_TEXT[health(k)]}</span></td></tr>`)) }); },
   xcust: () => csv('khach-hang', [['Khách', 'Liên hệ', 'Số KEY'], ...customers().map((c) => [c.name, c.contact, c.keys.length])]),
   ttime: (id) => open({ title: 'Đổi thời gian dùng thử', ok: 'Áp dụng', body: field('Số phút cộng thêm (số âm để trừ)', 'min', 60, 'type="number" required'), submit: (v) => setTrial(id, { expiresAt: TS(Math.max(Date.now(), byId('trials', id).expiresAt || 0) + Number(v.min) * 6e4) }, `Đã đổi giờ máy ${id}`) }),
   treset: (id) => confirmDlg('Đặt lại 1 giờ dùng thử?', 'Hạn mới được tính từ bây giờ.', 'Đặt lại', () => setTrial(id, { expiresAt: TS(Date.now() + HOUR), blocked: false }, `Đã đặt lại 1 giờ cho ${id}`), 'warn'),
