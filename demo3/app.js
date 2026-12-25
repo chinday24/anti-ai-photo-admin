@@ -218,6 +218,8 @@ async function run(fn, done) {
 }
 // lần cộng giờ gần nhất chưa hoàn tác của một key
 const lastPay = (key) => S.data.payments.filter((p) => p.key === key && !p.refunded && (p.hours > 0 || p.lifetime)).sort((a, b) => b.at - a.at)[0];
+// key của khách có lần cộng giờ mới nhất chưa hoàn
+const lastKey = (c) => c.keys.filter((k) => lastPay(k.key)).sort((a, b) => lastPay(b.key).at - lastPay(a.key).at)[0];
 const payOp = (p) => ['set', 'payments', uid(), { ...p, by: S.user.uid, byEmail: S.user.email, at: NOW, refunded: false }];
 function csv(name, rows) {
   const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
@@ -282,7 +284,7 @@ const VIEW = {
     const list = customers().filter((c) => match(c.name, c.code, c.contact, ...c.keys.map((k) => k.key)) && (!S.f.nk || (S.f.nk === '1' ? c.keys.length === 1 : c.keys.length > 1)));
     return h`<div class="row">${search('Tìm tên, mã KH, liên hệ, mã KEY')}${sel('nk', 'Số KEY', [['', 'Tất cả'], ['1', '1 KEY'], ['2', 'Từ 2 KEY']])}${can('customers', 'edit') && btn('cust', '', '+ Thêm khách', 'pri')}${can('customers', 'export') && btn('xcust', '', 'Xuất Excel', 'ok')}</div>
     ${table([th('Khách hàng'), th('Liên hệ'), th('KEY'), th('Đã thu'), th('Thao tác')], list.map((c) => h`<tr><td>${c.pinned ? '★ ' : ''}<b>${c.name}</b><div class="mut">${c.code}</div></td><td>${c.contact || '—'}</td><td>${c.keys.length} KEY</td><td>${can('revenue') ? money(S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0)) : '—'}</td>
-    <td><div class="row">${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', 'pri', !c.keys.length)}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ ghim' : 'Ghim')}`}</div></td></tr>`))}`;
+    <td><div class="row">${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', 'pri', !c.keys.length)}${S.sup && btn('cundo', c.id, '↶ Hoàn cộng giờ', 'warn', !lastKey(c))}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ ghim' : 'Ghim')}`}</div></td></tr>`))}`;
   },
   trials() {
     const all = S.data.trials, n = (s) => all.filter((t) => trialState(t) === s).length;
@@ -511,6 +513,7 @@ const ACT = {
   copykey: (id) => copy(byId('licenses', id).key),
   msg: (id) => copy(message(byId('licenses', id))),
   undo: (id) => undoDialog(byId('licenses', id)),
+  cundo: (id) => { const k = lastKey(customers().find((c) => c.id === id)); if (k) undoDialog(k); },
   dur: (id) => {
     const f = $('#modal form'), p = byId('plans', id);
     f.life.value = id === 'life' ? '1' : ''; f.hours.disabled = f.amount.disabled = false; f.pack.value = p ? p.id : '';
