@@ -1,5 +1,4 @@
 // Admin v2 — same Firebase project and same `licenses` / `trials` / `admins` fields as the old page.
-const DEMO = true; // bản demo: chỉ dữ liệu mẫu, không kết nối Firebase thật
 const CFG = {
   projectId: 'gen-lang-client-0253106927',
   appId: '1:640422812802:web:ef3f2442e2fa8ab828a89b',
@@ -49,7 +48,7 @@ const S = {
 const can = (sec, act = 'view') => S.sup || Boolean(S.perms?.[sec]?.[act]);
 const allowed = (p) => ['perms', 'logs'].includes(p) ? S.sup : p === 'sales' ? can('revenue') : can(p);
 
-/* ---------- storage: Firebase, or in-memory demo ---------- */
+/* ---------- storage: Firebase ---------- */
 const NOW = { __now: true };
 const TS = (ms) => (ms == null ? null : { __ts: ms });
 let store;
@@ -61,7 +60,8 @@ async function firebaseStore() {
   const enc = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v?.__now ? F.serverTimestamp() : v?.__ts !== undefined ? F.Timestamp.fromMillis(v.__ts) : v]));
   const dec = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v.toMillis === 'function' ? v.toMillis() : v]));
   return {
-    list: async (c, max = 500) => (await F.getDocs(F.query(F.collection(db, c), F.limit(max)))).docs.map((d) => ({ id: d.id, ...dec(d.data()) })),
+    // tải đủ mọi bản ghi để tổng tiền không bị thiếu; riêng lịch sử chỉ lấy 500 dòng mới nhất
+    list: async (c) => (await F.getDocs(c === 'auditLog' ? F.query(F.collection(db, c), F.orderBy('at', 'desc'), F.limit(500)) : F.collection(db, c))).docs.map((d) => ({ id: d.id, ...dec(d.data()) })),
     get: async (c, id) => { const s = await F.getDoc(F.doc(db, c, id)); return s.exists() ? { id, ...dec(s.data()) } : null; },
     set: (c, id, o) => F.setDoc(F.doc(db, c, id), enc(o)),
     update: (c, id, o) => F.updateDoc(F.doc(db, c, id), enc(o)),
@@ -83,32 +83,6 @@ async function firebaseStore() {
         return r.user.uid;
       } finally { await A.deleteApp(second); }
     },
-  };
-}
-
-function demoStore() {
-  const now = Date.now(), db = {};
-  const col = (c) => (db[c] ||= new Map());
-  const dec = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v?.__now ? Date.now() : v?.__ts !== undefined ? v.__ts : v]));
-  const put = (c, id, o) => col(c).set(id, { id, ...o });
-  [['DEMO-9H7A-KQ4F-L1N2', 'Studio Minh Anh', 32, 2, ['DEMO-CPU-1000']], ['DEMO-7J3D-MN8B-W6TY', 'Ảnh cưới Ánh Dương', 3, 1, ['DEMO-CPU-1004']], ['DEMO-2K4R-CT8Z-N6MA', 'Photo Lan Chi', -3, 1, ['DEMO-CPU-1008']], ['DEMO-8P5C-RT2N-V7HF', 'Studio Mộc', 90, 3, ['DEMO-CPU-1012', 'DEMO-CPU-1013']], ['DEMO-4M2N-PP7Q-X8ZK', 'Happy Photo', 200, 1, []]]
-    .forEach(([k, label, d, max, dev], i) => put('licenses', k, { key: k, label, status: 'active', isLifetime: false, expiresAt: now + d * DAY, durationDays: 30, maxDevices: max, boundDevices: dev, lastUsedAt: dev.length ? now - (i + 1) * HOUR : null, createdAt: now - (20 - i) * DAY }));
-  [['DEMO-PC-0001', 0.7, false], ['DEMO-PC-0002', -5, false], ['DEMO-PC-0003', 1, true]].forEach(([m, x, b]) => put('trials', m, { machineId: m, cpuLabel: 'CPU mẫu', startedAt: now - HOUR, expiresAt: now + x * HOUR, blocked: b }));
-  [['1h', 'Gói 1 giờ', 1, 5000], ['1d', 'Gói 1 ngày', 24, 50000], ['7d', 'Gói 7 ngày', 168, 200000], ['30d', 'Gói 30 ngày', 720, 450000], ['90d', 'Gói 90 ngày', 2160, 1000000], ['life', 'Vĩnh viễn', 0, 1200000]].forEach(([id, name, hours, price]) => put('plans', id, { name, hours, price }));
-  put('admins', 'nv1', { email: 'nhanvien@example.test', role: 'admin', perms: structuredClone(DEFAULT_PERMS) });
-  put('payments', 'p1', { key: 'DEMO-9H7A-KQ4F-L1N2', customer: 'Studio Minh Anh', hours: 720, amount: 450000, lifetime: false, byEmail: 'nhanvien@example.test', at: now - DAY });
-  put('accessRequests', 'u9', { email: 'yeucau@example.test', lastLoginAt: now - HOUR });
-  let cb;
-  return {
-    list: async (c) => [...col(c).values()].map((x) => structuredClone(x)),
-    get: async (c, id) => structuredClone(col(c).get(id) || null),
-    set: async (c, id, o) => put(c, id, dec(o)),
-    update: async (c, id, o) => put(c, id, { ...col(c).get(id), ...dec(o) }),
-    del: async (c, id) => col(c).delete(id),
-    batch: async (ops) => ops.forEach(([op, c, id, o]) => put(c, id, op === 'set' ? dec(o) : { ...col(c).get(id), ...dec(o) })),
-    watchAuth: (f) => { cb = f; f({ uid: 'demo', email: 'admin@example.test', emailVerified: true }); },
-    signIn: async () => cb({ uid: 'demo', email: 'admin@example.test', emailVerified: true }), google: async () => cb({ uid: 'demo', email: 'admin@example.test', emailVerified: true }),
-    reset: async () => {}, signOut: async () => cb(null), changePassword: async () => {}, createAccount: async () => 'demo-' + Date.now(),
   };
 }
 
@@ -148,7 +122,6 @@ const message = (k) => (S.data.settings.find((s) => s.id === 'template')?.text |
   .replaceAll('{key}', k.key).replaceAll('{customer}', k.label || '').replaceAll('{duration}', k.isLifetime ? 'Vĩnh viễn' : 'đến ' + dt(k.expiresAt)).replaceAll('{devices}', k.maxDevices || 1);
 
 /* ---------- hours <-> money, from the price list ---------- */
-const DEFAULT_PLANS = [['1h', 'Gói 1 giờ', 1, 5000], ['1d', 'Gói 1 ngày', 24, 50000], ['7d', 'Gói 7 ngày', 168, 200000], ['30d', 'Gói 30 ngày', 720, 450000], ['90d', 'Gói 90 ngày', 2160, 1000000], ['life', 'Vĩnh viễn', 0, 1250000]];
 const MAXH = 87600;
 const timed = () => S.data.plans.filter((p) => p.hours > 0 && p.price > 0);
 // thứ tự đã lưu; gói chưa có thứ tự được chèn theo thời hạn (Vĩnh viễn cuối)
@@ -376,7 +349,7 @@ function render() {
   const count = { keys: S.data.licenses.length, trials: S.data.trials.length, perms: S.data.accessRequests.length || '' };
   let group = '';
   const menu = PAGES.map(([id, label, , g]) => { if (g) group = g; if (!allowed(id)) return ''; const head = group; group = ''; return h`${head && h`<div class="group">${head}</div>`}<button class="menu ${S.page === id ? 'on' : ''}" data-act="page" data-id="${id}">${ic(id)}<span>${label}</span>${count[id] !== undefined && count[id] !== '' && h`<i>${count[id]}</i>`}</button>`; });
-  $('#app').innerHTML = h`${DEMO && h`<div class="banner"><b>BẢN THỬ NGHIỆM</b> · Dữ liệu mẫu · Không kết nối Firebase thật</div>`}<div class="shell"><aside><div class="brand"><div class="logo">${ic('perms')}</div><div><b>Anti AI Photo</b><small>ADMIN${DEMO ? ' · DEMO3' : ' demo3'}</small></div></div>${menu}
+  $('#app').innerHTML = h`<div class="shell"><aside><div class="brand"><div class="logo">${ic('perms')}</div><div><b>Anti AI Photo</b><small>ADMIN</small></div></div>${menu}
   <div class="foot"><button class="btn" data-act="theme">Sáng / Tối</button><div>${['#2563eb', '#0d8a72', '#7c4fd6'].map((c) => h`<button class="dot" style="background:${c}" data-act="accent" data-id="${c}" aria-label="Đổi màu nút"></button>`)}</div><div class="who">${S.user.email}</div></div></aside>
   <main><div class="row"><div><h1>${PAGES.find((p) => p[0] === S.page)[2]}</h1><div class="mut">Cập nhật lúc ${dt(S.at)}</div></div><span class="sp"></span>${S.sup && btn('backup', '', 'Sao lưu JSON', 'top blue')}${btn('refresh', '', 'Làm mới', 'top teal')}${btn('pass', '', 'Đổi mật khẩu', 'top violet')}${btn('out', '', 'Thoát', 'top rose')}</div>
   ${S.err && h`<div class="card tag expired" style="white-space:normal">${S.err}</div>`}
@@ -402,7 +375,7 @@ const confirmDlg = (title, text, ok, fn, cls = 'bad', reason = false) => open({ 
 
 // Hours and money are linked both ways; every added hour produces a payment.
 function timeFields(start = 720) {
-  if (!timed().length) return h`<p class="tag expiring" style="white-space:normal">Chưa có bảng giá nên chưa tính được tiền.${S.sup ? '' : ' Hãy báo Super Admin thêm gói giá.'}</p>${S.sup && h`<button type="button" class="btn pri" data-act="seed">Dùng giá mẫu theo Figma</button>`}`;
+  if (!timed().length) return h`<p class="tag expiring" style="white-space:normal">Chưa có bảng giá nên chưa tính được tiền. ${S.sup ? 'Hãy thêm gói giá ở mục Bảng giá.' : 'Hãy báo Super Admin thêm gói giá.'}</p>`;
   // nút chọn nhanh lấy từ mục Bảng giá, đúng thứ tự đã sắp
   return h`<div class="row">${sortedPlans().filter((p) => p.price > 0).map((p) => h`<button type="button" class="btn" data-act="dur" data-id="${p.hours ? p.id : 'life'}">${p.name}</button>`)}</div>
   <input type="hidden" name="pack" value="">
@@ -572,7 +545,6 @@ const ACT = {
   who: (id) => salesDialog(id),
   stype: (id) => { saleView.type = id; salesDialog(saleView.email); },
   step: (id) => { const f = $('#modal form'); if (f.life.value) return; f.hours.value = Math.max(1, digits(f.hours.value) + Number(id)); sync(f, 'hours'); },
-  seed: () => run(async () => { for (const [id, name, hours, price] of DEFAULT_PLANS) await store.set('plans', id, { name, hours, price }); }, 'Đã thêm bảng giá mẫu — hãy sửa lại giá thật ở mục Bảng giá'),
   addpay: () => paymentDialog(),
   history: (id) => {
     const c = customers().find((x) => x.id === id), list = S.data.payments.filter((p) => custId(p.customer || '') === id && (S.sup || p.by === S.user.uid)).sort((a, b) => b.at - a.at), ok = list.filter((p) => !p.refunded);
@@ -653,19 +625,19 @@ async function signin(fn) {
 function setPref(k, v) { try { localStorage.setItem('adm2-' + k, v); } catch { /* private mode */ } if (k === 'theme') document.documentElement.dataset.theme = v; else document.documentElement.style.setProperty('--ac', v); }
 try { for (const k of ['theme', 'accent']) { const v = localStorage.getItem('adm2-' + k); if (v) setPref(k, v); } } catch { /* ignore */ }
 
-// sign out after 30 idle minutes; refresh every 30s when nothing is being edited
+// sign out after 30 idle minutes; refresh every 5 minutes when nothing is being edited (each refresh re-reads every record)
 let idle;
-const bump = () => { clearTimeout(idle); if (S.user && !DEMO) idle = setTimeout(() => store.signOut(), 30 * 60e3); };
+const bump = () => { clearTimeout(idle); if (S.user) idle = setTimeout(() => store.signOut(), 30 * 60e3); };
 ['click', 'keydown', 'mousemove', 'scroll', 'touchstart'].forEach((n) => addEventListener(n, bump, { passive: true }));
-setInterval(() => { if (S.admin && !DEMO && !S.dlg && !S.busy && !document.hidden && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) load(true); }, 30e3);
+setInterval(() => { if (S.admin && !S.dlg && !S.busy && !document.hidden && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) load(true); }, 5 * 60e3);
 
 render();
-store = DEMO ? demoStore() : await firebaseStore();
+store = await firebaseStore();
 store.watchAuth(async (user) => {
   Object.assign(S, { user, admin: false, sup: false, perms: {}, dlg: null, member: null });
   Object.keys(S.data).forEach((k) => (S.data[k] = []));
   if (user) {
-    if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase()) || DEMO) Object.assign(S, { admin: true, sup: true });
+    if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase())) Object.assign(S, { admin: true, sup: true });
     else {
       const a = await store.get('admins', user.uid).catch(() => null);
       if (a) Object.assign(S, { admin: true, sup: a.role === 'superadmin', perms: a.perms || DEFAULT_PERMS });
