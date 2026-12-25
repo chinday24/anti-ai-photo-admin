@@ -1,0 +1,11 @@
+// Dán vào BÊN TRONG match /databases/{database}/documents { ... }. Chỉ máy chủ được ghi v3_*.
+function v3Me()    { return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data; }
+function v3Ok()    { return request.auth != null && request.auth.token.email_verified == true; }
+function v3Super() { return v3Ok() && (request.auth.token.email in ['chinhmanh29@gmail.com','baebechinh@gmail.com'] || v3Me().role == 'superadmin'); }
+function v3Staff() { return v3Ok() && v3Me().get('disabled', false) == false; }
+
+match /v3_keys/{id}   { allow read: if v3Super() || v3Staff(); allow write: if false; }
+match /v3_ledger/{id} { allow read: if v3Super() || (v3Staff() && resource.data.credit == request.auth.uid); allow write: if false; }
+match /v3_audit/{id}  { allow read: if v3Super(); allow write: if false; }
+match /v3_config/{id} { allow read: if v3Super() || v3Staff(); allow write: if v3Super(); }
+match /v3_ops/{id}    { allow read, write: if false; }
