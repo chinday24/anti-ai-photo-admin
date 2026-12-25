@@ -307,11 +307,7 @@ const VIEW = {
     const by = {};
     S.data.payments.filter((p) => !p.refunded && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month)).forEach((p) => { const r = (by[p.byEmail] ||= { n: 0, h: 0, a: 0, list: [] }); r.n++; r.h += p.hours || 0; r.a += p.amount; r.list.push(p); });
     const months = [...new Set(S.data.payments.map((p) => ym(p.at)))].sort().reverse();
-    const type = (p) => p.lifetime ? 'Vĩnh viễn' : p.hours < 24 ? 'Gói lẻ giờ' : 'Gói ngày';
-    const length = (p) => p.lifetime ? 'Vĩnh viễn' : p.hours < 24 ? `${p.hours} giờ` : `${Math.floor(p.hours / 24)} ngày${p.hours % 24 ? ` ${p.hours % 24} giờ` : ''}`;
-    const detail = (list) => h`<tr><td colspan="6"><div class="row">${['Gói lẻ giờ', 'Gói ngày', 'Vĩnh viễn'].map((t) => { const x = list.filter((p) => type(p) === t); return x.length > 0 && h`<span class="tag active">${t}: ${x.length} đơn · ${money(x.reduce((a, p) => a + p.amount, 0))}</span>`; })}</div>
-      <table><thead><tr>${['Ngày giờ', 'Loại', 'Thời lượng', 'Số tiền', 'Khách hàng', 'Mã KEY'].map((x) => h`<th>${x}</th>`)}</tr></thead><tbody>${[...list].sort((a, b) => b.at - a.at).map((p) => h`<tr><td>${dt(p.at)}</td><td>${type(p)}</td><td>${length(p)}</td><td><b>${money(p.amount)}</b></td><td>${p.customer || '—'}</td><td>${p.key}</td></tr>`)}</tbody></table></td></tr>`;
-    return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng'), th('Người thu'), th('Số khoản'), th('Số giờ đã bán'), th('Doanh số'), th('')], Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([e, r], i) => h`<tr><td><b>${i + 1}</b></td><td>${e}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('who', e, S.who === e ? 'Thu gọn ▴' : 'Chi tiết ▾')}</td></tr>${S.who === e && detail(r.list)}`))}`;
+    return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng'), th('Người thu'), th('Số khoản'), th('Số giờ đã bán'), th('Doanh số'), th('')], Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([e, r], i) => h`<tr><td><b>${i + 1}</b></td><td>${e}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('who', e, 'Chi tiết')}</td></tr>`))}`;
   },
   pricing() {
     return h`<div class="row"><span class="mut">Giá mới chỉ áp dụng cho giao dịch từ lúc lưu.</span><span class="sp"></span>${can('pricing', 'add') && btn('plan', '', '+ Thêm gói', 'pri')}</div>
@@ -481,6 +477,25 @@ function undoDialog(k) {
       ['update', 'payments', p.id, { refunded: true }]]);
   }, `Đã hoàn tác gia hạn cho ${k.key}`) });
 }
+// Hộp lịch sử bán của một người: lọc theo loại, bấm tiêu đề để xếp tăng/giảm, số tiền ở cột ngoài cùng.
+const saleType = (p) => p.lifetime ? 'Vĩnh viễn' : p.hours < 24 ? 'Gói lẻ giờ' : 'Gói ngày';
+const saleLength = (p) => p.lifetime ? 'Vĩnh viễn' : p.hours < 24 ? `${p.hours} giờ` : `${Math.floor(p.hours / 24)} ngày${p.hours % 24 ? ` ${p.hours % 24} giờ` : ''}`;
+const SALE_COLS = [['at', 'Ngày giờ', (p) => p.at], ['type', 'Loại', saleType], ['len', 'Thời lượng', (p) => p.lifetime ? 9e9 : p.hours], ['cust', 'Khách hàng', (p) => p.customer || ''], ['key', 'Mã KEY', (p) => p.key], ['amount', 'Số tiền', (p) => p.amount]];
+let saleView = { email: '', type: '', col: 'at', dir: -1 };
+function salesDialog(email) {
+  if (saleView.email !== email) saleView = { email, type: '', col: 'at', dir: -1 };
+  const { type, col, dir } = saleView;
+  const all = S.data.payments.filter((p) => !p.refunded && p.byEmail === email && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month));
+  const get = SALE_COLS.find((c) => c[0] === col)[2];
+  const list = all.filter((p) => !type || saleType(p) === type).sort((a, b) => { const x = get(a), y = get(b); return dir * (typeof x === 'number' ? x - y : x.localeCompare(y, 'vi')) || b.at - a.at; });
+  const sum = (l) => l.reduce((a, p) => a + p.amount, 0);
+  const chip = (t, label, l) => h`<button type="button" class="btn chip ${type === t ? 'on' : ''}" data-act="stype" data-id="${t}">${label}: ${l.length} đơn · ${money(sum(l))}</button>`;
+  const right = 'text-align:right';
+  open({ title: `Chi tiết bán · ${email}`, wide: true, body: h`<div class="row">${chip('', 'Tất cả', all)}${['Gói lẻ giờ', 'Gói ngày', 'Vĩnh viễn'].map((t) => { const l = all.filter((p) => saleType(p) === t); return l.length > 0 && chip(t, t, l); })}</div>
+    <div class="tw" style="max-height:55vh;overflow:auto"><table><thead><tr><th>STT</th>${SALE_COLS.map(([id, label]) => h`<th data-act="ssort" data-id="${id}" style="cursor:pointer;white-space:nowrap;${id === 'amount' ? right : ''}">${label} ${col === id ? (dir > 0 ? '▲' : '▼') : '↕'}</th>`)}</tr></thead>
+    <tbody>${list.map((p, i) => h`<tr><td>${i + 1}</td><td>${dt(p.at)}</td><td>${saleType(p)}</td><td>${saleLength(p)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td style="${right};white-space:nowrap"><b>${money(p.amount)}</b></td></tr>`)}
+    <tr><td colspan="6"><b>Tổng ${list.length} đơn</b></td><td style="${right};white-space:nowrap"><b>${money(sum(list))}</b></td></tr></tbody></table></div>` });
+}
 // Money received for a key whose time was already given (does not change the key).
 function paymentDialog() {
   open({ title: 'Ghi nhận khoản thu', ok: 'Lưu khoản thu', body: h`<p class="mut">Chỉ ghi tiền, không cộng giờ. Dùng cho KEY đã cấp giờ nhưng chưa ghi thu.</p><label>KEY<select name="key">${S.data.licenses.map((k) => h`<option value="${k.id}">${k.key} · ${k.label || '—'}</option>`)}</select></label>${timeFields(1)}`,
@@ -523,7 +538,9 @@ const ACT = {
   up: (id) => movePlan(id, -1),
   down: (id) => movePlan(id, 1),
   autosort: () => run(() => saveOrder([...S.data.plans].sort((a, b) => span(a) - span(b) || a.price - b.price)), 'Đã tự sắp xếp theo thời hạn'),
-  who: (id) => { S.who = S.who === id ? '' : id; render(); },
+  who: (id) => salesDialog(id),
+  stype: (id) => { saleView.type = id; salesDialog(saleView.email); },
+  ssort: (id) => { saleView.dir = saleView.col === id ? -saleView.dir : id === 'at' || id === 'amount' ? -1 : 1; saleView.col = id; salesDialog(saleView.email); },
   step: (id) => { const f = $('#modal form'); if (f.life.value) return; f.hours.value = Math.max(1, digits(f.hours.value) + Number(id)); sync(f, 'hours'); },
   seed: () => run(async () => { for (const [id, name, hours, price] of DEFAULT_PLANS) await store.set('plans', id, { name, hours, price }); }, 'Đã thêm bảng giá mẫu — hãy sửa lại giá thật ở mục Bảng giá'),
   addpay: () => paymentDialog(),
