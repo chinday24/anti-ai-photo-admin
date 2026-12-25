@@ -54,11 +54,11 @@ const PRESETS = (() => {
   const manager = add(support, { keys: ['delete', 'export'], customers: ['export'], pricing: ['view', 'add', 'edit'], templates: ['edit'] });
   const full = add({}, Object.fromEntries(Object.entries(MATRIX).map(([s, a]) => [s, Object.keys(a)])));
   return [
-    ['view', 'Chỉ xem', 'Xem KEY, khách hàng, máy dùng thử và chép mẫu tin. Không tạo, sửa hay xoá gì.', view],
-    ['sales', 'Bán hàng (mặc định)', 'Chỉ xem + tạo / gia hạn KEY, cộng giờ, thêm / sửa khách, tạo KEY và đổi giờ cho máy dùng thử, xem doanh thu của mình.', sales],
-    ['support', 'Hỗ trợ kỹ thuật', 'Bán hàng + gỡ máy khỏi KEY, khoá / mở KEY, khoá máy dùng thử.', support],
-    ['manager', 'Quản lý (nâng cao)', 'Hỗ trợ kỹ thuật + xoá KEY, xuất Excel, xem / thêm / sửa bảng giá, sửa mẫu tin nhắn.', manager],
-    ['full', 'Toàn quyền', 'Tất cả quyền trong bảng, kể cả xoá gói giá. Riêng Phân quyền, Lịch sử, Hoàn tác vẫn chỉ Super Admin.', full],
+    ['sales', 'Mặc định', 'Bán hàng: xem + tạo / gia hạn KEY, cộng giờ, sửa khách, tạo KEY và đổi giờ máy dùng thử, xem doanh thu của mình.', sales, 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2'],
+    ['support', 'Hỗ trợ (CSKH)', 'Mặc định + gỡ máy khỏi KEY, khoá / mở KEY, khoá máy dùng thử.', support, 'M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v5H4zM17 14h3v5h-3z'],
+    ['manager', 'Nâng cao', 'Hỗ trợ + xoá KEY, xuất Excel, xem / thêm / sửa bảng giá, sửa mẫu tin nhắn.', manager, 'M15 7a4 4 0 1 1-3.5 6L4 20v-3l6-6a4 4 0 0 1 5-4z'],
+    ['full', 'Toàn quyền', 'Tất cả quyền trong bảng, kể cả xoá gói giá. Riêng Phân quyền, Lịch sử, Hoàn tác vẫn chỉ Super Admin.', full, 'M5 12l5 5L20 7'],
+    ['view', 'Chỉ xem', 'Xem KEY, khách hàng, máy dùng thử và chép mẫu tin. Không tạo, sửa hay xoá gì.', view, 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
   ];
 })();
 const NEW_PRESET = 'sales';
@@ -392,9 +392,8 @@ const VIEW = {
     if (m) {
       const p = m.perms || DEFAULT_PERMS;
       return h`<div class="row">${btn('back', '', '‹ Quay lại')}</div><div class="card row"><b>${uname(m.email)}</b><span class="mut">Admin phụ</span>${accKind(m)}${staffTag(m)}<span class="sp"></span>${btn('staffpass', m.id, 'Đổi mật khẩu', 'pri')}${!isUserAcc(m.email) && btn('sendreset', m.id, 'Gửi link đặt lại MK')}${btn('lockstaff', m.id, m.disabled ? 'Mở khoá' : 'Khoá', m.disabled ? '' : 'bad')}${btn('revoke', m.id, 'Thu hồi quyền', 'bad')}</div>
-      <form class="card" data-form="perms"><div class="row"><h2 style="margin:0">Quyền được dùng</h2><span class="tag ${presetOf(p) ? 'active' : 'expiring'}" id="presetNow">${presetOf(p)?.[1] || 'Tuỳ chỉnh'}</span></div>
-      <p class="mut" style="margin:6px 0 10px">Chọn nhanh một mẫu rồi bấm <b>Lưu quyền</b>. Muốn khác mẫu thì tick tay từng ô bên dưới (sẽ thành <b>Tuỳ chỉnh</b>).</p>
-      <div class="presets">${PRESETS.map(([id, name, desc]) => h`<button type="button" class="preset ${presetOf(p)?.[0] === id ? 'on' : ''}" data-act="preset" data-id="${id}"><b>${name}</b><span>${desc}</span></button>`)}<div class="preset custom ${presetOf(p) ? '' : 'on'}" data-preset="custom"><b>Tuỳ chỉnh</b><span>Tự tick từng quyền theo ý bạn.</span></div></div>
+      <form class="card" data-form="perms"><div class="row" style="padding-bottom:10px"><h2 style="margin:0">Quyền được dùng</h2><span class="tag ${presetOf(p) ? 'active' : 'expiring'}" id="presetNow">${presetOf(p)?.[1] || 'Tuỳ chỉnh'}</span><span class="sp"></span>
+      <div class="presets"><span class="mut">Mẫu phân quyền nhanh:</span>${PRESETS.map(([id, name, desc, , icon]) => h`<button type="button" class="preset ${presetOf(p)?.[0] === id ? 'on' : ''}" data-act="preset" data-id="${id}" title="${desc}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg>${name}</button>`)}<span class="preset custom ${presetOf(p) ? '' : 'on'}" data-preset="custom" title="Tự tick từng quyền theo ý bạn — tự sáng khi khác mọi mẫu."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Tuỳ chỉnh</span><button type="button" class="preset clear" data-act="clearperms" title="Bỏ tick tất cả quyền (nhân viên sẽ không thấy mục nào)."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>Xoá hết</button></div></div>
       ${Object.entries(MATRIX).map(([sec, acts]) => h`<div class="row" style="padding:9px 0;border-top:1px solid var(--soft)"><b style="width:110px">${PAGES.find((x) => x[0] === sec)[1]}</b>${Object.entries(acts).map(([a, t]) => h`<label class="row"><input type="checkbox" name="${sec}.${a}" ${p[sec]?.[a] ? 'checked' : ''}>${t}</label>`)}</div>`)}<p class="mut">Tắt "Xem" sẽ ẩn mục và tắt mọi quyền trong mục. Quyền này ẩn/hiện nút trên trang; muốn chặn cả ở máy chủ cần siết Firestore Rules.</p><button class="btn pri">Lưu quyền</button></form>`;
     }
     return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${uname(r.email)}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
@@ -751,6 +750,11 @@ function syncPreset(f) {
 ACT.preset = (id) => {
   const f = $('form[data-form=perms]'), p = presetPerms(id);
   for (const [sec, acts] of Object.entries(MATRIX)) for (const a of Object.keys(acts)) { const el = f.elements[`${sec}.${a}`]; if (el) el.checked = !!p[sec]?.[a]; }
+  syncPreset(f);
+};
+ACT.clearperms = () => {
+  const f = $('form[data-form=perms]');
+  f.querySelectorAll('input[type=checkbox]').forEach((el) => { el.checked = false; });
   syncPreset(f);
 };
 
