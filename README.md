@@ -66,3 +66,12 @@ Thư mục này đã được cấu hình sẵn **mọi lớp bảo mật phía 
 3. **Sao lưu dữ liệu về GitHub Private**:
    - Thỉnh thoảng đăng nhập trang Admin, bấm nút **`Sao lưu JSON`** ở góc trên phải để tải file backup toàn bộ License Key & máy dùng thử về máy tính hoặc cất vào một repo GitHub Private riêng (nên mã hoá hoặc giữ tuyệt đối Private).
 4. **Rà soát định kỳ `firestore.rules` và cân nhắc bật Firebase App Check** trong Firebase Console để hạn chế truy cập tự động từ bên ngoài.
+
+---
+
+## Admin v2 (thư mục `v2/`)
+
+Bản giao diện mới theo Figma. `index.html` cũ **không bị sửa**.
+
+- Dùng thử với dữ liệu mẫu: mở `/v2/?demo` (không kết nối Firebase).
+- Dùng thật: mở `/v2/`. Trước đó, thêm các khối trong `v2/firestore-additions.rules` vào Firestore Rules.

@@ -1,0 +1,43 @@
+// Các khối THÊM cho Admin v2. Dán vào BÊN TRONG `match /databases/{database}/documents { ... }`
+// của firestore.rules hiện tại, rồi thử trong Rules Playground trước khi Publish.
+// Không thay thế luật sẵn có của licenses / trials / admins / accessRequests.
+
+function v2Signed()  { return request.auth != null && request.auth.token.email_verified == true; }
+function v2Super()   { return v2Signed() && (request.auth.token.email in ['chinhmanh29@gmail.com','baebechinh@gmail.com']
+                        || (v2Staff() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'superadmin')); }
+function v2Staff()   { return v2Signed() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+function v2Admin()   { return v2Signed() && (request.auth.token.email in ['chinhmanh29@gmail.com','baebechinh@gmail.com'] || v2Staff()); }
+function v2Can(sec, act) {
+  return v2Super() || (v2Staff()
+    && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get(['perms', sec, act], 0) == 1);
+}
+
+match /customers/{id} {
+  allow read: if v2Admin();
+  allow create, update: if v2Admin();
+  allow delete: if v2Super();
+}
+match /payments/{id} {
+  allow read: if v2Admin();
+  allow create: if v2Admin() && request.resource.data.by == request.auth.uid
+                && request.resource.data.amount is number && request.resource.data.amount >= 0;
+  allow update, delete: if v2Super();
+}
+match /plans/{id} {
+  allow read: if v2Admin();
+  allow create: if v2Can('pricing', 'add') || v2Can('pricing', 'edit');
+  allow update: if v2Can('pricing', 'edit');
+  allow delete: if v2Can('pricing', 'delete');
+}
+match /priceHistory/{id} {
+  allow read: if v2Super();
+  allow create: if v2Admin();
+}
+match /settings/{id} {
+  allow read: if v2Admin();
+  allow write: if v2Can('templates', 'edit');
+}
+match /auditLog/{id} {
+  allow read: if v2Super();
+  allow create: if v2Admin() && request.resource.data.by == request.auth.token.email;
+}
