@@ -1,0 +1,13 @@
+{
+  // Cloudflare Workers: trang tĩnh trong thư mục gốc + API /api/staff-password (worker/index.js)
+  "name": "anti-ai-photo-admin",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-06-01",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "observability": { "enabled": true }
+}

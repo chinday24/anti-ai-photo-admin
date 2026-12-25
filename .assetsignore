@@ -1,0 +1,10 @@
+.git
+.assetsignore
+wrangler.jsonc
+worker
+node_modules
+.wrangler
+*.rules
+v3/functions
+v3/test
+.gitignore
