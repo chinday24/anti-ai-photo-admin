@@ -44,6 +44,28 @@ const MATRIX = {
 };
 // Admins created by the old page have no `perms`: keep what they could already do.
 const DEFAULT_PERMS = { keys: { view: 1, create: 1, unbind: 1, lock: 1, delete: 1 }, customers: { view: 1, hours: 1, edit: 1 }, trials: { view: 1, create: 1, time: 1, lock: 1 }, templates: { view: 1 } };
+// Mẫu quyền: bấm 1 nút để tick sẵn, sau đó vẫn chỉnh tay được (khác mẫu → "Tuỳ chỉnh").
+// Mỗi mẫu = mẫu trước + thêm quyền. Tài khoản nhân viên mới nhận mẫu NEW_PRESET.
+const PRESETS = (() => {
+  const add = (base, extra) => { const o = JSON.parse(JSON.stringify(base)); for (const [s, acts] of Object.entries(extra)) for (const a of acts) (o[s] ||= {})[a] = 1; return o; };
+  const view = add({}, { keys: ['view'], customers: ['view'], trials: ['view'], templates: ['view'] });
+  const sales = add(view, { keys: ['create'], customers: ['hours', 'edit'], trials: ['create', 'time'], revenue: ['view'] });
+  const support = add(sales, { keys: ['unbind', 'lock'], trials: ['lock'] });
+  const manager = add(support, { keys: ['delete', 'export'], customers: ['export'], pricing: ['view', 'add', 'edit'], templates: ['edit'] });
+  const full = add({}, Object.fromEntries(Object.entries(MATRIX).map(([s, a]) => [s, Object.keys(a)])));
+  return [
+    ['view', 'Chỉ xem', 'Xem KEY, khách hàng, máy dùng thử và chép mẫu tin. Không tạo, sửa hay xoá gì.', view],
+    ['sales', 'Bán hàng (mặc định)', 'Chỉ xem + tạo / gia hạn KEY, cộng giờ, thêm / sửa khách, tạo KEY và đổi giờ cho máy dùng thử, xem doanh thu của mình.', sales],
+    ['support', 'Hỗ trợ kỹ thuật', 'Bán hàng + gỡ máy khỏi KEY, khoá / mở KEY, khoá máy dùng thử.', support],
+    ['manager', 'Quản lý (nâng cao)', 'Hỗ trợ kỹ thuật + xoá KEY, xuất Excel, xem / thêm / sửa bảng giá, sửa mẫu tin nhắn.', manager],
+    ['full', 'Toàn quyền', 'Tất cả quyền trong bảng, kể cả xoá gói giá. Riêng Phân quyền, Lịch sử, Hoàn tác vẫn chỉ Super Admin.', full],
+  ];
+})();
+const NEW_PRESET = 'sales';
+const presetPerms = (id) => JSON.parse(JSON.stringify(PRESETS.find((p) => p[0] === id)[3]));
+// so khớp bộ quyền với mẫu (chỉ tính các quyền đang bật)
+const permKey = (p) => Object.entries(MATRIX).flatMap(([s, acts]) => Object.keys(acts).filter((a) => p?.[s]?.[a]).map((a) => s + '.' + a)).join(',');
+const presetOf = (p) => PRESETS.find((x) => permKey(x[3]) === permKey(p)) || null;
 
 const S = {
   ready: false, user: null, admin: false, sup: false, perms: {}, err: '', busy: false, page: 'keys', q: '', f: {}, sort: {}, sel: new Set(), hide: false, at: 0, member: null,
@@ -216,6 +238,11 @@ const invites = () => S.data.settings.find((s) => s.id === 'invites')?.emails ||
 const accKind = (a) => isUserAcc(a.email) && h`<span class="dev" title="Đăng nhập bằng tên, không có email">Tên đăng nhập</span>`;
 const isSuperRow = (a) => a.role === 'superadmin' || SUPERS.includes(String(a.email || '').toLowerCase());
 const staffTag = (a) => a.disabled ? h`<span class="tag blocked" title="${a.lockedBy ? 'Khoá bởi ' + a.lockedBy + ' · ' + dt(a.lockedAt) : ''}">Đã khoá</span>` : h`<span class="tag active">Hoạt động</span>`;
+// cấp quyền nhân viên mới: tạo bản ghi admins (đúng khuôn Firestore Rules) rồi gán mẫu quyền mặc định
+async function addStaff(id, email) {
+  await store.set('admins', id, { email, role: 'admin', addedBy: S.user.uid, createdAt: NOW });
+  await store.update('admins', id, { perms: presetPerms(NEW_PRESET) });
+}
 async function autoGrant() {
   const inv = invites(), hit = S.data.accessRequests.filter((r) => inv.includes(r.email));
   if (!hit.length) return false;
@@ -224,7 +251,7 @@ async function autoGrant() {
       ...hit.flatMap((r) => [['set', 'admins', r.id, { email: r.email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }], ['delete', 'accessRequests', r.id, {}]]),
       ['set', 'settings', 'invites', { emails: inv.filter((e) => !hit.some((r) => r.email === e)) }],
     ]);
-    for (const r of hit) await log(`Tự cấp quyền nhân viên đã mời: ${r.email}`);
+    for (const r of hit) { await store.update('admins', r.id, { perms: presetPerms(NEW_PRESET) }).catch(() => {}); await log(`Tự cấp quyền nhân viên đã mời: ${r.email}`); }
     return true;
   } catch { return false; }
 }
@@ -365,12 +392,15 @@ const VIEW = {
     if (m) {
       const p = m.perms || DEFAULT_PERMS;
       return h`<div class="row">${btn('back', '', '‹ Quay lại')}</div><div class="card row"><b>${uname(m.email)}</b><span class="mut">Admin phụ</span>${accKind(m)}${staffTag(m)}<span class="sp"></span>${btn('staffpass', m.id, 'Đổi mật khẩu', 'pri')}${!isUserAcc(m.email) && btn('sendreset', m.id, 'Gửi link đặt lại MK')}${btn('lockstaff', m.id, m.disabled ? 'Mở khoá' : 'Khoá', m.disabled ? '' : 'bad')}${btn('revoke', m.id, 'Thu hồi quyền', 'bad')}</div>
-      <form class="card" data-form="perms"><h2>Quyền được dùng</h2>${Object.entries(MATRIX).map(([sec, acts]) => h`<div class="row" style="padding:9px 0;border-top:1px solid var(--soft)"><b style="width:110px">${PAGES.find((x) => x[0] === sec)[1]}</b>${Object.entries(acts).map(([a, t]) => h`<label class="row"><input type="checkbox" name="${sec}.${a}" ${p[sec]?.[a] ? 'checked' : ''}>${t}</label>`)}</div>`)}<p class="mut">Tắt "Xem" sẽ ẩn mục và tắt mọi quyền trong mục. Quyền này ẩn/hiện nút trên trang; muốn chặn cả ở máy chủ cần siết Firestore Rules.</p><button class="btn pri">Lưu quyền</button></form>`;
+      <form class="card" data-form="perms"><div class="row"><h2 style="margin:0">Quyền được dùng</h2><span class="tag ${presetOf(p) ? 'active' : 'expiring'}" id="presetNow">${presetOf(p)?.[1] || 'Tuỳ chỉnh'}</span></div>
+      <p class="mut" style="margin:6px 0 10px">Chọn nhanh một mẫu rồi bấm <b>Lưu quyền</b>. Muốn khác mẫu thì tick tay từng ô bên dưới (sẽ thành <b>Tuỳ chỉnh</b>).</p>
+      <div class="presets">${PRESETS.map(([id, name, desc]) => h`<button type="button" class="preset ${presetOf(p)?.[0] === id ? 'on' : ''}" data-act="preset" data-id="${id}"><b>${name}</b><span>${desc}</span></button>`)}<div class="preset custom ${presetOf(p) ? '' : 'on'}" data-preset="custom"><b>Tuỳ chỉnh</b><span>Tự tick từng quyền theo ý bạn.</span></div></div>
+      ${Object.entries(MATRIX).map(([sec, acts]) => h`<div class="row" style="padding:9px 0;border-top:1px solid var(--soft)"><b style="width:110px">${PAGES.find((x) => x[0] === sec)[1]}</b>${Object.entries(acts).map(([a, t]) => h`<label class="row"><input type="checkbox" name="${sec}.${a}" ${p[sec]?.[a] ? 'checked' : ''}>${t}</label>`)}</div>`)}<p class="mut">Tắt "Xem" sẽ ẩn mục và tắt mọi quyền trong mục. Quyền này ẩn/hiện nút trên trang; muốn chặn cả ở máy chủ cần siết Firestore Rules.</p><button class="btn pri">Lưu quyền</button></form>`;
     }
     return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${uname(r.email)}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
     ${invites().map((e) => h`<div class="card row"><b>Đang chờ</b><span>${e}</span><span class="mut">Đã gửi link đặt mật khẩu — nhân viên đăng nhập 1 lần là tự được cấp quyền</span><span class="sp"></span>${btn('resendinvite', e, 'Gửi lại link')}${btn('cancelinvite', e, 'Huỷ mời', 'bad')}</div>`)}
     <div class="row"><span class="mut">Super Admin cố định: ${SUPERS.join(', ')}</span><span class="sp"></span>${btn('staffuser', '', '+ Tạo tên đăng nhập', 'pri')}${btn('staff', '', '+ Thêm bằng email')}</div>
-    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Trạng thái'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${uname(a.email) || a.id} ${accKind(a)}</td><td>${isSuperRow(a) ? 'Super Admin' : 'Admin phụ'}</td><td>${staffTag(a)}</td><td>${!isSuperRow(a) && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('staffpass', a.id, 'Đổi MK')}${!isUserAcc(a.email) && btn('sendreset', a.id, 'Gửi link MK')}${btn('lockstaff', a.id, a.disabled ? 'Mở khoá' : 'Khoá', a.disabled ? '' : 'bad')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
+    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Trạng thái'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${uname(a.email) || a.id} ${accKind(a)}</td><td>${isSuperRow(a) ? 'Super Admin' : h`Admin phụ<div class="mut">${presetOf(a.perms || DEFAULT_PERMS)?.[1] || 'Tuỳ chỉnh'}</div>`}</td><td>${staffTag(a)}</td><td>${!isSuperRow(a) && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('staffpass', a.id, 'Đổi MK')}${!isUserAcc(a.email) && btn('sendreset', a.id, 'Gửi link MK')}${btn('lockstaff', a.id, a.disabled ? 'Mở khoá' : 'Khoá', a.disabled ? '' : 'bad')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
   },
   templates() {
     const text = S.data.settings.find((s) => s.id === 'template')?.text || TPL;
@@ -640,7 +670,7 @@ const ACT = {
   delplan: (id) => confirmDlg('Xoá gói giá?', 'Gói không còn dùng cho giao dịch mới. Doanh thu cũ giữ nguyên.', 'Xoá gói', () => run(() => store.del('plans', id), 'Đã xoá gói giá')),
   tplreset: () => run(() => store.set('settings', 'template', { text: TPL }), 'Đã khôi phục mẫu mặc định'),
   member: (id) => { S.member = id; render(); }, back: () => { S.member = null; render(); },
-  grant: (id) => { const r = byId('accessRequests', id); run(async () => { await store.set('admins', id, { email: r.email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }); await store.del('accessRequests', id); }, `Đã cấp quyền cho ${r.email}`); },
+  grant: (id) => { const r = byId('accessRequests', id); run(async () => { await addStaff(id, r.email); await store.del('accessRequests', id); }, `Đã cấp quyền cho ${r.email}`); },
   dismiss: (id) => run(() => store.del('accessRequests', id), 'Đã bỏ qua yêu cầu'),
   revoke: (id) => confirmDlg('Thu hồi quyền Admin?', (uname(byId('admins', id).email) || id) + ' sẽ không vào được trang quản trị nữa.', 'Thu hồi quyền', () => { S.member = null; run(() => store.del('admins', id), 'Đã thu hồi quyền'); }),
   staff: () => open({ title: 'Thêm nhân viên', ok: 'Tạo và gửi link', body: h`${field('Email đăng nhập', 'email', '', 'type="email" required')}<p class="mut">Hệ thống gửi link đặt mật khẩu và xác minh email. Admin không biết mật khẩu.</p>`,
@@ -650,24 +680,25 @@ const ACT = {
       const old = S.data.admins.find((a) => String(a.email || '').toLowerCase() === email);
       if (old) throw new Error(old.disabled ? 'Email này đã là nhân viên (đang bị khoá) — bấm "Mở khoá".' : 'Email này đã là nhân viên.');
       const id = await store.createAccount(email);
-      if (id) { await store.set('admins', id, { email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }); msg = `Đã tạo tài khoản ${email} và gửi link`; return; }
+      if (id) { await addStaff(id, email); msg = `Đã tạo tài khoản ${email} và gửi link`; return; }
       // Email đã có tài khoản Firebase (thường là nhân viên cũ đã bị thu hồi) → không tạo lại, chỉ cấp quyền.
       const req = S.data.accessRequests.find((r) => r.email === email);
-      if (req) { await store.set('admins', req.id, { email, role: 'admin', addedBy: S.user.uid, createdAt: NOW }); await store.del('accessRequests', req.id); msg = `${email} đã có tài khoản — đã cấp quyền lại`; return; }
+      if (req) { await addStaff(req.id, email); await store.del('accessRequests', req.id); msg = `${email} đã có tài khoản — đã cấp quyền lại`; return; }
       await store.reset(email);
       await store.set('settings', 'invites', { emails: [...new Set([...invites(), email])] });
       msg = `${email} đã có tài khoản — đã gửi link đặt mật khẩu, nhân viên đăng nhập 1 lần là tự được cấp quyền`;
     }, () => msg); } }),
   staffuser: () => {
     const gen = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.getRandomValues(new Uint8Array(12))].map((b) => c[b % c.length]).join(''); };
-    open({ title: 'Tạo tài khoản bằng tên đăng nhập', ok: 'Tạo tài khoản', body: h`${field('Tên đăng nhập', 'username', '', 'required minlength="3" maxlength="32" pattern="[a-z0-9][a-z0-9._\\-]{2,31}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="vd: nhanvien01"')}<p class="mut" style="margin-top:-6px">3–32 ký tự: chữ thường không dấu, số, dấu chấm, gạch dưới, gạch ngang.</p>${field('Mật khẩu (tối thiểu 8 ký tự)', 'password', gen(), 'type="text" minlength="8" maxlength="128" autocomplete="off" required')}<p class="mut">Không cần email. Nhân viên đăng nhập bằng <b>tên đăng nhập + mật khẩu</b> này, có thể tự đổi mật khẩu sau khi vào. Quên mật khẩu thì Super Admin bấm "Đổi MK". Tài khoản mới có quyền mặc định, chỉnh ở nút "Phân quyền".</p>`,
+    open({ title: 'Tạo tài khoản bằng tên đăng nhập', ok: 'Tạo tài khoản', body: h`${field('Tên đăng nhập', 'username', '', 'required minlength="3" maxlength="32" pattern="[a-z0-9][a-z0-9._\\-]{2,31}" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="vd: nhanvien01"')}<p class="mut" style="margin-top:-6px">3–32 ký tự: chữ thường không dấu, số, dấu chấm, gạch dưới, gạch ngang.</p>${field('Mật khẩu (tối thiểu 8 ký tự)', 'password', gen(), 'type="text" minlength="8" maxlength="128" autocomplete="off" required')}<p class="mut">Không cần email. Nhân viên đăng nhập bằng <b>tên đăng nhập + mật khẩu</b> này, có thể tự đổi mật khẩu sau khi vào. Quên mật khẩu thì Super Admin bấm "Đổi MK". Tài khoản mới nhận mẫu quyền <b>${PRESETS.find((p) => p[0] === NEW_PRESET)[1]}</b>, đổi ở nút "Phân quyền".</p>`,
       submit: (v) => {
         const username = v.username.trim().toLowerCase();
         if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) return toast('Tên đăng nhập không hợp lệ (3–32 ký tự, chữ thường không dấu, số, . _ -).');
         if (S.data.admins.some((a) => String(a.email || '').toLowerCase() === toLogin(username))) return toast(`Tên đăng nhập "${username}" đã có trong danh sách.`);
         let copied = false;
         run(async () => {
-          await store.createStaffUser(username, v.password);
+          const r = await store.createStaffUser(username, v.password);
+          await store.update('admins', r.uid, { perms: presetPerms(NEW_PRESET) });
           try { await navigator.clipboard.writeText(`Trang quản trị: ${location.origin}\nTên đăng nhập: ${username}\nMật khẩu: ${v.password}`); copied = true; } catch { /* clipboard blocked */ }
         }, () => `Đã tạo tài khoản ${username}${copied ? ' (đã sao chép tên đăng nhập + mật khẩu)' : ''}`);
       } });
@@ -705,6 +736,24 @@ const ACT = {
   backup: () => { const { accessRequests, ...d } = S.data; download(`anti-ai-photo-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), exportedBy: S.user.email, ...d }, null, 2), 'application/json'); toast('Đã sao lưu JSON (hãy cất ở nơi riêng tư).'); },
 };
 
+// đọc bộ quyền từ form Phân quyền (tắt "Xem" của mục nào thì tắt hết quyền của mục đó)
+function readPerms(f) {
+  const perms = {};
+  for (const [sec, acts] of Object.entries(MATRIX)) { perms[sec] = {}; for (const a of Object.keys(acts)) perms[sec][a] = f.elements[`${sec}.view`]?.checked && f.elements[`${sec}.${a}`]?.checked ? 1 : 0; }
+  return perms;
+}
+// cập nhật nhãn mẫu đang chọn khi bấm mẫu / tick tay
+function syncPreset(f) {
+  const pre = presetOf(readPerms(f)), now = f.querySelector('#presetNow');
+  if (now) { now.textContent = (pre ? pre[1] : 'Tuỳ chỉnh') + ' · chưa lưu'; now.className = 'tag ' + (pre ? 'active' : 'expiring'); }
+  f.querySelectorAll('.preset').forEach((b) => b.classList.toggle('on', pre ? b.dataset.id === pre[0] : b.dataset.preset === 'custom'));
+}
+ACT.preset = (id) => {
+  const f = $('form[data-form=perms]'), p = presetPerms(id);
+  for (const [sec, acts] of Object.entries(MATRIX)) for (const a of Object.keys(acts)) { const el = f.elements[`${sec}.${a}`]; if (el) el.checked = !!p[sec]?.[a]; }
+  syncPreset(f);
+};
+
 /* ---------- events ---------- */
 document.addEventListener('click', (e) => { const t = e.target.closest('[data-act]'); if (t && !t.disabled) ACT[t.dataset.act]?.(t.dataset.id || ''); });
 document.addEventListener('input', (e) => {
@@ -713,7 +762,7 @@ document.addEventListener('input', (e) => {
   if (f?.hours && f.dataset.form === 'dlg') sync(f, n === 'hours' || n === 'amount' ? n : '');
 });
 document.addEventListener('compositionend', (e) => { if (e.target.id === 'q') { S.q = e.target.value; render(); } });
-document.addEventListener('change', (e) => { if (e.target.name === 'key' && e.target.form?.hours) sync(e.target.form); const k = e.target.dataset.f; if (k) { S.f[k] = e.target.value; render(); } });
+document.addEventListener('change', (e) => { if (e.target.form?.dataset.form === 'perms') syncPreset(e.target.form); if (e.target.name === 'key' && e.target.form?.hours) sync(e.target.form); const k = e.target.dataset.f; if (k) { S.f[k] = e.target.value; render(); } });
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = e.target, v = Object.fromEntries(new FormData(f));
@@ -721,9 +770,8 @@ document.addEventListener('submit', (e) => {
   if (f.dataset.form === 'dlg') S.dlg?.submit?.(v);
   if (f.dataset.form === 'tpl') run(() => store.set('settings', 'template', { text: v.text.slice(0, 2000) }), 'Đã lưu mẫu tin nhắn');
   if (f.dataset.form === 'perms') {
-    const perms = {};
-    for (const [sec, acts] of Object.entries(MATRIX)) { perms[sec] = {}; for (const a of Object.keys(acts)) perms[sec][a] = v[`${sec}.view`] && v[`${sec}.${a}`] ? 1 : 0; }
-    run(() => store.update('admins', S.member, { perms }), 'Đã lưu quyền');
+    const perms = readPerms(f), pre = presetOf(perms), who = uname(byId('admins', S.member)?.email) || S.member;
+    run(() => store.update('admins', S.member, { perms }), `Đã lưu quyền cho ${who}: ${pre ? pre[1] : 'Tuỳ chỉnh'}`);
   }
 });
 async function signin(fn) {
