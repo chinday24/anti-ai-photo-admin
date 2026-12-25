@@ -114,6 +114,7 @@ function demoStore() {
 const $ = (s) => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const dt = (ms) => ms ? new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+const ym = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const money = (n) => (Number(n) || 0).toLocaleString('vi-VN') + ' đ';
 const norm = (s) => String(s || '').trim().toUpperCase().replace(/\s+/g, '');
 let toastT;
@@ -246,8 +247,8 @@ const VIEW = {
   },
   revenue() {
     const mine = S.data.payments.filter((p) => S.sup || p.by === S.user.uid);
-    const months = [...new Set(mine.map((p) => new Date(p.at).toISOString().slice(0, 7)))].sort().reverse();
-    const list = mine.filter((p) => (!S.f.month || new Date(p.at).toISOString().slice(0, 7) === S.f.month) && match(p.customer, p.key, p.byEmail)).sort((a, b) => b.at - a.at);
+    const months = [...new Set(mine.map((p) => ym(p.at)))].sort().reverse();
+    const list = mine.filter((p) => (!S.f.month || ym(p.at) === S.f.month) && match(p.customer, p.key, p.byEmail)).sort((a, b) => b.at - a.at);
     const ok = list.filter((p) => !p.refunded);
     return h`<div class="stats">${stat('Doanh thu đã ghi nhận', money(ok.reduce((a, p) => a + p.amount, 0)))}${stat('Số khoản thu', ok.length, 'var(--ok)')}${stat('Tổng giờ khách đã mua', ok.reduce((a, p) => a + (p.hours || 0), 0) + ' giờ', 'var(--wn)')}${stat('Đã hoàn tiền', money(list.filter((p) => p.refunded).reduce((a, p) => a + p.amount, 0)), 'var(--bad)')}</div>
     <div class="row">${search('Tìm khách, KEY, người thu')}${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}${btn('xrev', '', 'Xuất Excel', 'ok')}</div>
@@ -255,8 +256,8 @@ const VIEW = {
   },
   sales() {
     const by = {};
-    S.data.payments.filter((p) => !p.refunded && (S.sup || p.by === S.user.uid) && (!S.f.month || new Date(p.at).toISOString().startsWith(S.f.month))).forEach((p) => { const r = (by[p.byEmail] ||= { n: 0, h: 0, a: 0 }); r.n++; r.h += p.hours || 0; r.a += p.amount; });
-    const months = [...new Set(S.data.payments.map((p) => new Date(p.at).toISOString().slice(0, 7)))].sort().reverse();
+    S.data.payments.filter((p) => !p.refunded && (S.sup || p.by === S.user.uid) && (!S.f.month || ym(p.at) === S.f.month)).forEach((p) => { const r = (by[p.byEmail] ||= { n: 0, h: 0, a: 0 }); r.n++; r.h += p.hours || 0; r.a += p.amount; });
+    const months = [...new Set(S.data.payments.map((p) => ym(p.at)))].sort().reverse();
     return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng'), th('Người thu'), th('Số khoản'), th('Số giờ đã bán'), th('Doanh số')], Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([e, r], i) => h`<tr><td><b>${i + 1}</b></td><td>${e}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td></tr>`))}`;
   },
   pricing() {
@@ -322,12 +323,12 @@ const confirmDlg = (title, text, ok, fn, cls = 'bad', reason = false) => open({ 
 // Choose a price plan (money ↔ time) or type hours by hand.
 function timeFields(allowLife) {
   const plans = S.data.plans.filter((p) => allowLife || p.hours);
-  return h`<label>Gói giá<select name="plan"><option value="">Tự nhập số giờ</option>${plans.map((p) => h`<option value="${p.id}">${p.name} — ${money(p.price)}</option>`)}</select></label>${field('Số giờ', 'hours', 720, 'type="number" min="1" max="87600"')}${field('Tiền thu (đ) — để 0 nếu không thu', 'amount', 0, 'type="number" min="0" step="1000"')}`;
+  return h`<label>Gói giá<select name="plan"><option value="">Tự nhập số giờ</option>${plans.map((p) => h`<option value="${p.id}">${p.name} — ${money(p.price)}</option>`)}</select></label>${field('Số giờ', 'hours', 720, 'type="number" min="1" max="87600"')}${field('Tiền thu mỗi key (đ) — để 0 nếu không thu', 'amount', 0, 'type="number" min="0" step="1000"')}`;
 }
 function readTime(v) {
   const plan = S.data.plans.find((p) => p.id === v.plan);
   const lifetime = !!plan && !plan.hours;
-  const hours = lifetime ? 0 : Math.min(87600, Math.max(1, Math.round(Number(v.hours) || 1)));
+  const hours = lifetime ? 0 : Math.min(87600, Math.max(1, Math.round(Number(plan ? plan.hours : v.hours) || 1)));
   return { lifetime, hours, amount: Math.max(0, Number(v.amount) || 0) };
 }
 function createDialog(machine = '') {
