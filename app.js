@@ -24,6 +24,11 @@ const fmtVal = (v) => Array.isArray(v) ? v.map(fmtVal).join('') : v instanceof S
 const h = (s, ...v) => new Safe(s.reduce((o, p, i) => o + p + (i < v.length ? fmtVal(v[i]) : ''), ''));
 
 const ICON = {
+  revBox:'M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
+  revPie:'M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z',
+  revList:'M5 3h14v18l-3-2-4 2-4-2-3 2ZM9 8h6M9 12h6M9 16h3',
+  revBars:'M3 3v18h18M8 16v-4M13 16V5M18 16V9',
+  revUp:'M3 17l6-6 4 4 8-9M15 6h6v6',
   keys: 'M15 7a4 4 0 1 1-3.5 6L4 20v-3l6-6a4 4 0 0 1 5-4z', customers: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6',
   trials: 'M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9', revenue: 'M3 6h18v12H3zM3 10h18', sales: 'M5 20V10M12 20V4M19 20v-7',
   pricing: 'M3 12V4h8l10 10-7 7zM7.5 8h.01', perms: 'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z', templates: 'M4 5h16v11H9l-5 4z', logs: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
@@ -33,7 +38,7 @@ const ic = (n) => h`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" 
 
 const PAGES = [
   ['keys', 'License Key', 'Quản lý License Key', 'Khách & KEY'], ['customers', 'Khách hàng', 'Quản lý khách hàng'], ['trials', 'Dùng thử', 'Quản lý máy dùng thử'],
-  ['revenue', 'Doanh thu', 'Thống kê doanh thu', 'Tài chính'], ['sales', 'Doanh số', 'Doanh số · Xếp hạng'], ['pricing', 'Bảng giá', 'Bảng giá'],
+  ['revenue', 'Doanh thu', 'Bảng Thống Kê Doanh Thu & Hiệu Suất Bán Hàng', 'Tài chính'], ['sales', 'Doanh số', 'Doanh số · Xếp hạng'], ['pricing', 'Bảng giá', 'Bảng giá'],
   ['perms', 'Phân quyền', 'Phân quyền quản trị', 'Hệ thống'], ['templates', 'Mẫu tin nhắn', 'Mẫu tin nhắn gửi khách'], ['logs', 'Lịch sử', 'Lịch sử hoạt động'],
 ];
 const MATRIX = {
@@ -311,6 +316,7 @@ const th = (label, id, style = '') => {
   return h`<th style="${style}" aria-sort="${state === 'asc' ? 'ascending' : state === 'desc' ? 'descending' : 'none'}"><button type="button" class="sorth ${state}" data-act="sort" data-id="${id}">${label}<svg width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path class="u" d="M4 0l4 5H0z"/><path class="d" d="M4 13L0 8h8z"/></svg></button></th>`;
 };
 const sel = (name, label, opts) => h`<select data-f="${name}" aria-label="${label}">${opts.map(([v, t]) => h`<option value="${v}" ${S.f[name] === v ? 'selected' : ''}>${label}: ${t}</option>`)}</select>`;
+const revBadge=(name,tone)=>h`<span class="revBadge" aria-hidden="true" style="--tone:${tone}">${ic(name)}</span>`;
 const stat = (label, value, color) => h`<div class="card stat" style="--c:${color || 'var(--ac)'}"><span class="mut">${label}</span><b>${value}</b></div>`;
 const chips = (items) => h`<div class="row">${items.map(([v, t, n]) => h`<button class="btn chip ${(S.f.state || '') === v ? 'on' : ''}" data-act="chip" data-id="${v}">${t} ${n}</button>`)}</div>`;
 const btn = (act, id, label, cls = '', off = false) => h`<button type="button" class="btn ${cls}" data-act="${act}" data-id="${id}" ${off ? 'disabled' : ''}>${label}</button>`;
@@ -369,11 +375,32 @@ const VIEW = {
   revenue() {
     const mine = S.data.payments.filter((p) => S.sup || p.by === S.user.uid);
     const months = [...new Set(mine.map((p) => ym(p.at)))].sort().reverse();
-    const list = mine.filter((p) => (!S.f.month || ym(p.at) === S.f.month) && (!S.f.acc || p.byEmail === S.f.acc) && match(p.customer, p.key, p.byEmail)).sort((a, b) => b.at - a.at);
-    const ok = list.filter((p) => !p.refunded);
-    return h`<div class="stats">${stat('Doanh thu đã ghi nhận', money(ok.reduce((a, p) => a + p.amount, 0)))}${stat('Số khoản thu', ok.length, 'var(--ok)')}${stat('Tổng giờ khách đã mua', ok.reduce((a, p) => a + (p.hours || 0), 0) + ' giờ', 'var(--wn)')}${stat('Đã hoàn tiền', money(list.filter((p) => p.refunded).reduce((a, p) => a + p.amount, 0)), 'var(--bad)')}</div>
-    <div class="row">${search('Tìm khách, KEY, người thu')}${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}${sel('acc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(mine.map((p) => p.byEmail))].map((e) => [e, e])])}<span class="sp"></span>${btn('xrev', '', 'Xuất Excel', 'ok')}${btn('addpay', '', '+ Ghi nhận khoản thu', 'pri')}</div>
-    ${table([th('Ngày', 'revenue.at'), th('Khách hàng', 'revenue.cust'), th('KEY', 'revenue.key'), th('Loại', 'revenue.kind'), th('Số giờ', 'revenue.hours'), th('Thành tiền', 'revenue.amount'), th('Người thu', 'revenue.by'), th('Thao tác')], sorted('revenue', list).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td>${kind(p)}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${p.refunded ? h`<s>${money(p.amount)}</s> <span class="tag expired">Hoàn tiền</span>` : money(p.amount)}</td><td>${p.byEmail}</td><td>${S.sup && h`<div class="row">${!p.refunded && btn('refund', p.id, 'Hoàn tiền')}${btn('delpay', p.id, 'Xoá khoản thu', 'bad')}</div>`}</td></tr>`))}`;
+    const planOf = (p) => p.lifetime ? lifePlan() : S.data.plans.find((x) => x.hours === p.hours);
+    const packOf = (p) => planOf(p)?.name || (p.lifetime ? 'Vĩnh viễn' : 'Tuỳ chỉnh');
+    const pass = (p) => (!S.f.acc || p.byEmail === S.f.acc) && (!S.f.pack || packOf(p) === S.f.pack) && (!S.f.type || kind(p) === S.f.type) && match(p.customer, p.key, p.byEmail);
+    const list = mine.filter((p) => (!S.f.month || ym(p.at) === S.f.month) && pass(p)).sort((a, b) => b.at - a.at);
+    const sum = (l) => l.reduce((a, p) => a + p.amount, 0);
+    const ok = list.filter((p) => !p.refunded), back = list.filter((p) => p.refunded), net = sum(ok);
+    const pct = (n) => net ? (n / net * 100).toFixed(1) + '%' : '0%';
+    let trend = '';
+    if (S.f.month) {
+      const [y, m] = S.f.month.split('-').map(Number), prevKey = ym(new Date(y, m - 2, 1).getTime());
+      const prev = sum(mine.filter((p) => !p.refunded && ym(p.at) === prevKey && pass(p)));
+      if (prev) trend = `${net >= prev ? 'Tăng' : 'Giảm'} ${Math.abs((net - prev) / prev * 100).toFixed(1)}% so với tháng trước`;
+    }
+    const packs = Object.entries(ok.reduce((o, p) => { const x = (o[packOf(p)] ||= { n: 0, a: 0 }); x.n++; x.a += p.amount; return o; }, {})).sort((a, b) => b[1].a - a[1].a);
+    const label = (k) => k === 'Tạo mới' ? 'Tạo mới' : k;
+    const split = (name, color) => { const l = ok.filter((p) => kind(p) === name); return h`<div style="flex:1;min-width:150px;padding:14px;border-radius:12px;background:${color}"><span class="mut">${label(name)}</span><b style="display:block;font-size:22px">${money(sum(l))}</b><span class="mut">${l.length} giao dịch</span></div>`; };
+    const box = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px';
+    const listed = (p) => planOf(p)?.price ?? (!p.lifetime && p.hours <= MAXH ? priceFor(p.hours) : 0);
+    return h`<style>.revBadge{display:inline-grid;place-items:center;width:27px;height:27px;color:var(--tone);background:color-mix(in srgb,currentColor 11%,transparent);border-radius:8px;vertical-align:middle;margin-right:8px;flex:none}.revBadge svg{width:17px;height:17px}.stat>.mut:has(.revBadge){display:flex;align-items:center;line-height:1.4}.stat>.mut{color:var(--tx);font-weight:600}.stat b .mut{font-size:12px;font-weight:400;line-height:1.6;margin-top:6px}.tw tbody tr:hover{background:var(--oks)}.tw td{white-space:nowrap}.tw th,.tw td{padding-left:5px;padding-right:5px}.tw td .btn{padding:0 10px}.tw td .row{flex-wrap:nowrap}</style><div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}<span class="sp"></span>${sel('pack', 'Gói', [['', 'Tất cả'], ...[...new Set(mine.map(packOf))].map((n) => [n, n])])}${sel('type', 'Loại', [['', 'Tất cả'], ['Tạo mới', 'Tạo mới'], ['Gia hạn', 'Gia hạn']])}${sel('acc', 'Người thu', [['', 'Tất cả'], ...[...new Set(mine.map((p) => p.byEmail))].map((e) => [e, e])])}</div>
+    <div class="stats">${stat(h`${revBadge('revenue','var(--ac)')}Doanh thu gộp (Gross Revenue)`, h`${money(sum(list))}<div class="mut">${list.length} khoản thu</div>`)}${stat(h`${revBadge('undo','var(--bad)')}Hoàn tiền (Refunds)`, h`${money(sum(back))}<div class="mut">${back.length} giao dịch • Tỷ lệ hoàn ${list.length ? (100*back.length/list.length).toLocaleString("vi-VN",{maximumFractionDigits:1}) : 0}%</div>`, 'var(--bad)')}${stat(h`${revBadge('revUp','var(--ok)')}Doanh thu thuần (Net Revenue)`, h`${money(net)}<div class="mut">${trend || 'Doanh thu gộp trừ hoàn tiền'}</div>`, 'var(--ok)')}${stat(h`${revBadge('revBox','#9772e8')}Phân bổ theo gói`, h`<div class="mut">${packs.length ? packs.map(([n, x]) => x.n+" "+n).join(" • ") : 'Chưa bán gói nào'}</div>`, 'var(--wn)')}</div>
+    <div style="${box}"><div class="card"><h2>${revBadge('revBars','var(--ac)')}Doanh thu theo Gói dịch vụ</h2><div class="mut">Tỷ trọng từng gói trong doanh thu thuần</div>${packs.length ? packs.map(([n, x],i) => h`<div class="row" style="margin-top:10px"><span>${n}</span><span class="sp"></span><b>${money(x.a)}</b><span class="mut">${pct(x.a)}</span></div><div style="height:7px;border-radius:4px;background:var(--soft)"><div style="height:100%;border-radius:4px;background:${['var(--ac)','#229bb3','#0aab84','#94a3b8'][Math.min(i,3)]};width:${pct(x.a)}"></div></div>`) : h`<p class="mut">Chưa có dữ liệu</p>`}</div>
+    <div class="card"><h2>${revBadge('revPie','var(--ok)')}Cơ cấu Doanh thu</h2><p class="mut">Doanh thu thuần từ tạo mới và gia hạn KEY</p><div class="row" style="align-items:stretch">${split('Tạo mới', 'var(--acs)')}${split('Gia hạn', 'var(--oks)')}</div></div></div>
+    <div class="row">${search('Tìm theo tên khách, KEY hoặc người thu')}<span class="sp"></span>${btn('xrev', '', 'Xuất Excel', 'ok')}${btn('addpay', '', '+ Thêm giao dịch', 'pri')}</div>
+    <h2>${revBadge('revList','var(--ac)')}Chi tiết Giao dịch Doanh thu</h2>
+    ${table([th('Ngày giờ', 'revenue.at'), th('Khách hàng', 'revenue.cust'), th('KEY', 'revenue.key'), th('Loại', 'revenue.kind'), th('Gói mua'), th('Quy đổi (Giờ)', 'revenue.hours'), th('Giá niêm yết'), th('Thực thu', 'revenue.amount'), th('Trạng thái'), th('Người thu', 'revenue.by'), th('Thao tác')], sorted('revenue', list).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.customer || '—'}</td><td>${p.key}</td><td><span class="tag" style="background:${kind(p)==='Tạo mới'?'var(--acs)':'var(--oks)'}">${label(kind(p))}</span></td><td>${packOf(p)}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${listed(p) ? money(listed(p)) : '—'}</td><td>${p.refunded ? h`<s>${money(p.amount)}</s>` : money(p.amount)}</td><td>${p.refunded ? h`<span class="tag expired">Đã hoàn tiền</span>` : h`<span class="tag" style="background:var(--oks);color:var(--ok)">Đã hoàn tất</span>`}</td><td>${p.byEmail}</td><td><div class="row">${S.sup && !p.refunded && btn('refund', p.id, 'Hoàn tiền')}${btn('payinfo', p.id, 'Xem chi tiết')}${S.sup && btn('delpay', p.id, 'Xoá', 'bad')}</div></td></tr>`))}
+    <p><b>Tổng cộng: ${ok.length} giao dịch • ${ok.reduce((a, p) => a + (p.hours || 0), 0)} giờ + ${ok.filter((p) => p.lifetime).length} Vĩnh viễn • Doanh thu thực tế: ${money(net)}</b></p>`;
   },
   sales() {
     const by = {};
@@ -592,6 +619,7 @@ function movePlan(id, step) {
   return run(() => saveOrder(list), 'Đã đổi thứ tự gói');
 }
 const ACT = {
+  payinfo: (id) => { const p = S.data.payments.find((x) => x.id === id && (S.sup || x.by === S.user.uid)); if (p) open({ title: 'Chi tiết giao dịch', body: h`<p>Ngày giờ: ${dt(p.at)}</p><p>Khách hàng: ${p.customer || '—'}</p><p>KEY: ${p.key}</p><p>Loại: ${kind(p)}</p><p>Thời hạn: ${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</p><p>Số tiền: ${money(p.amount)}${p.refunded ? ' (đã hoàn)' : ''}</p><p>Người thu: ${p.byEmail}</p>` }); },
   page: (id) => { S.page = id; S.q = ''; S.f = {}; S.sel.clear(); S.member = null; render(); },
   chip: (id) => { S.f.state = id; render(); },
   clear: () => { S.q = ''; S.f = {}; render(); },
