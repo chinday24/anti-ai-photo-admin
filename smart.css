@@ -110,3 +110,47 @@ main>.row.head:has(h1){display:flex;flex-wrap:wrap}.head>div:first-child{flex:1 
 .topbar{max-width:none!important}
 .tw.smart td .btn[data-act=copykey]{width:38px;min-height:38px}
 }
+
+
+/* Mobile device history / Trial cards: keep every field visible and actions thumb-friendly. */
+@media(max-width:760px){
+  body[data-page=trials] main{gap:9px}
+  body[data-page=trials] .banner{font-size:11px;line-height:1.45;padding:9px 11px}
+  body[data-page=trials] .filters{display:flex;gap:7px}
+  body[data-page=trials] .filters .search{flex:1 1 100%;width:100%;max-width:none;min-height:42px}
+  body[data-page=trials] .smart.tw tbody tr{
+    grid-template-columns:24px minmax(0,1fr) auto;
+    grid-template-areas:
+      "pick main exp"
+      ". prod online"
+      ". files files"
+      "act act act";
+    gap:7px 9px;
+    padding:12px;
+    margin:0 0 9px;
+    border:1px solid var(--line);
+    border-radius:13px;
+    background:var(--card);
+    box-shadow:0 2px 8px #0f172a0a;
+  }
+  body[data-page=trials] .smart.tw td.c-pick{grid-area:pick;align-self:start;padding-top:3px}
+  body[data-page=trials] .smart.tw td.c-main{grid-area:main;min-width:0}
+  body[data-page=trials] .smart.tw td.c-main .who3{align-items:flex-start;gap:8px}
+  body[data-page=trials] .smart.tw td.c-main .who3>div{min-width:0;overflow-wrap:anywhere}
+  body[data-page=trials] .smart.tw td.c-main b{font-size:12px;overflow-wrap:anywhere}
+  body[data-page=trials] .smart.tw td.c-main .mut{display:block;margin:3px 0 0;font-size:10px;line-height:1.4}
+  body[data-page=trials] .smart.tw td.c-exp{grid-area:exp;justify-self:end;align-self:start}
+  body[data-page=trials] .smart.tw td.c-prod{grid-area:prod;align-self:center}
+  body[data-page=trials] .smart.tw td.c-online{grid-area:online;justify-self:end;align-self:center}
+  body[data-page=trials] .smart.tw td.c-files{grid-area:files;display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid var(--soft);font-size:11px}
+  body[data-page=trials] .smart.tw td.c-files progress{width:min(42vw,150px);margin:0}
+  body[data-page=trials] .smart.tw td.c-act{grid-area:act;justify-self:stretch;padding-top:8px;margin-top:1px;border-top:1px solid var(--soft)}
+  body[data-page=trials] .smart.tw td.c-act .row{display:flex;justify-content:stretch;flex-wrap:wrap;gap:7px}
+  body[data-page=trials] .smart.tw td.c-act .btn:not(.sq){flex:1 1 120px;min-height:40px}
+  body[data-page=trials] .smart.tw td.c-act .btn.sq{width:40px;min-height:40px;flex:none}
+  body[data-page=trials] .smart.tw td.c-empty{grid-column:1/-1}
+  body[data-page=trials] .smart.tw tbody tr:has(td[colspan]){display:block}
+  body[data-page=trials] .smart.tw tbody tr:has(td[colspan]) td{display:block}
+  body[data-page=trials] .bulkbar{bottom:calc(66px + env(safe-area-inset-bottom));}
+  body[data-page=trials] .tabbar{padding-bottom:env(safe-area-inset-bottom)}
+}
