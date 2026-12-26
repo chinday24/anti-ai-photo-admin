@@ -73,6 +73,7 @@ const permKey = (p) => Object.entries(MATRIX).flatMap(([s, acts]) => Object.keys
 const presetOf = (p) => PRESETS.find((x) => permKey(x[3]) === permKey(p)) || null;
 
 const S = {
+  product: (() => { try { return localStorage.getItem('adm-product') === 'lich' ? 'lich' : 'photo'; } catch { return 'photo'; } })(),
   ready: false, user: null, admin: false, sup: false, perms: {}, err: '', busy: false, page: 'keys', q: '', f: {}, sort: {}, sel: new Set(), hide: false, at: 0, member: null,
   data: { licenses: [], trials: [], admins: [], accessRequests: [], customers: [], payments: [], plans: [], priceHistory: [], auditLog: [], settings: [] },
   missing: [], dlg: null,
@@ -84,6 +85,11 @@ const allowed = (p) => ['perms', 'logs'].includes(p) ? S.sup : p === 'sales' ? c
 const NOW = { __now: true };
 const TS = (ms) => (ms == null ? null : { __ts: ms });
 let store;
+
+// One admin, two products: Auto Lịch keys live in their own collection
+const PRODUCTS = { photo: { name: 'Anti AI Photo', col: 'licenses', prefix: 'AAP' }, lich: { name: 'Auto Lịch', col: 'licenses_lich', prefix: 'LICH' } };
+const product = () => PRODUCTS[S.product] || PRODUCTS.photo;
+const colName = (c) => (c === 'licenses' ? product().col : c);
 
 async function firebaseStore() {
   const base = 'https://www.gstatic.com/firebasejs/11.6.1/';
@@ -104,12 +110,12 @@ async function firebaseStore() {
   const dec = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v.toMillis === 'function' ? v.toMillis() : v]));
   return {
     // tải đủ mọi bản ghi để tổng tiền không bị thiếu; riêng lịch sử chỉ lấy 500 dòng mới nhất
-    list: async (c) => (await F.getDocs(c === 'auditLog' ? F.query(F.collection(db, c), F.orderBy('at', 'desc'), F.limit(500)) : F.collection(db, c))).docs.map((d) => ({ id: d.id, ...dec(d.data()) })),
-    get: async (c, id) => { const s = await F.getDoc(F.doc(db, c, id)); return s.exists() ? { id, ...dec(s.data()) } : null; },
-    set: (c, id, o) => F.setDoc(F.doc(db, c, id), enc(o)),
-    update: (c, id, o) => F.updateDoc(F.doc(db, c, id), enc(o)),
-    del: (c, id) => F.deleteDoc(F.doc(db, c, id)),
-    batch: (ops) => { const b = F.writeBatch(db); ops.forEach(([op, c, id, o]) => b[op](F.doc(db, c, id), enc(o))); return b.commit(); },
+    list: async (c) => (await F.getDocs(c === 'auditLog' ? F.query(F.collection(db, c), F.orderBy('at', 'desc'), F.limit(500)) : F.collection(db, colName(c)))).docs.map((d) => ({ id: d.id, ...dec(d.data()) })),
+    get: async (c, id) => { const s = await F.getDoc(F.doc(db, colName(c), id)); return s.exists() ? { id, ...dec(s.data()) } : null; },
+    set: (c, id, o) => F.setDoc(F.doc(db, colName(c), id), enc(o)),
+    update: (c, id, o) => F.updateDoc(F.doc(db, colName(c), id), enc(o)),
+    del: (c, id) => F.deleteDoc(F.doc(db, colName(c), id)),
+    batch: (ops) => { const b = F.writeBatch(db); ops.forEach(([op, c, id, o]) => b[op](F.doc(db, colName(c), id), enc(o))); return b.commit(); },
     watchAuth: (cb) => au.onAuthStateChanged(auth, cb),
     signIn: (e, p) => au.signInWithEmailAndPassword(auth, e, p),
     google: () => { const p = new au.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return au.signInWithPopup(auth, p); },
@@ -170,6 +176,7 @@ const kind = (p) => { const k = S.data.licenses.find((x) => x.id === p.key); ret
 const paidFor = (key) => S.data.payments.some((p) => p.key === key && !p.refunded);
 const durText = (hours, life) => life ? 'Vĩnh viễn' : hours % 24 === 0 ? `${hours / 24} ngày` : `${hours} giờ`;
 const message = (k) => (S.data.settings.find((s) => s.id === 'template')?.text || TPL)
+  .replaceAll('Anti AI Photo', product().name)
   .replaceAll('{key}', k.key).replaceAll('{customer}', k.label || '').replaceAll('{duration}', k.isLifetime ? 'Vĩnh viễn' : 'đến ' + dt(k.expiresAt)).replaceAll('{devices}', k.maxDevices || 1);
 
 /* ---------- hours <-> money, from the price list ---------- */
@@ -227,7 +234,9 @@ async function load(silent) {
   if (can('revenue') || can('keys', 'delete')) want.push('payments');
   if (S.sup) want.push('admins', 'accessRequests', 'auditLog', 'priceHistory', 'payments');
   const cols = [...new Set(want)];
+  const asked = S.product;
   const res = await Promise.allSettled(cols.map((c) => store.list(c)));
+  if (asked !== S.product) return; // switched meanwhile: the newer load fills the page
   S.missing = []; S.err = '';
   res.forEach((r, i) => {
     if (r.status === 'fulfilled') S.data[cols[i]] = r.value;
@@ -458,9 +467,10 @@ function render() {
   const count = { keys: S.data.licenses.length, trials: S.data.trials.length, perms: S.data.accessRequests.length || '' };
   let group = '';
   const menu = PAGES.map(([id, label, , g]) => { if (g) group = g; if (!allowed(id)) return ''; const head = group; group = ''; return h`${head && h`<div class="group">${head}</div>`}<button class="menu ${S.page === id ? 'on' : ''}" data-act="page" data-id="${id}">${ic(id)}<span>${label}</span>${count[id] !== undefined && count[id] !== '' && h`<i>${count[id]}</i>`}</button>`; });
-  $('#app').innerHTML = h`<div class="shell"><aside><div class="brand"><img class="logo" src="./logo.svg" alt="" width="40" height="40"><div><b>Anti AI Photo</b><small>ADMIN</small></div></div>${menu}
+  $('#app').innerHTML = h`<div class="shell"><aside><div class="brand"><img class="logo" src="./logo.svg" alt="" width="40" height="40"><div><b>${product().name}</b><small>ADMIN</small></div></div>${menu}
   <div class="foot"><button class="btn" data-act="theme">Sáng / Tối</button><div>${['#2563eb', '#0d8a72', '#7c4fd6'].map((c) => h`<button class="dot" style="background:${c}" data-act="accent" data-id="${c}" aria-label="Đổi màu nút"></button>`)}</div><div class="who">${uname(S.user.email)}</div></div></aside>
   <main><div class="row"><div><h1>${PAGES.find((p) => p[0] === S.page)[2]}</h1><div class="mut">Cập nhật lúc ${dt(S.at)}</div></div><span class="sp"></span>${S.sup && btn('backup', '', 'Sao lưu JSON', 'top blue')}${btn('refresh', '', 'Làm mới', 'top teal')}${btn('pass', '', 'Đổi mật khẩu', 'top violet')}${btn('out', '', 'Thoát', 'top rose')}</div>
+  <div class="row">${Object.entries(PRODUCTS).map(([id, p]) => h`<button type="button" class="btn chip ${S.product === id ? 'on' : ''}" data-act="product" data-id="${id}" aria-pressed="${S.product === id}">${p.name}</button>`)}</div>
   ${S.err && h`<div class="card tag expired" style="white-space:normal">${S.err}</div>`}
   ${S.missing.length > 0 && h`<div class="card tag expiring" style="white-space:normal">Chưa đọc được: ${S.missing.join(', ')}. Cần thêm Firestore Rules trong file firestore-additions.rules.</div>`}
   ${VIEW[S.page]()}</main></div>`.s;
@@ -539,7 +549,7 @@ function createDialog(machine = '') {
     for (let i = 0; i < qty; i++) {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const part = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => chars[b % 32]).join('');
-      const key = custom || `AAP-${part()}-${part()}-${part()}`;
+      const key = custom || `${product().prefix}-${part()}-${part()}-${part()}`;
       if (await store.get('licenses', key)) throw new Error(`Key "${key}" đã tồn tại.`);
       ops.push(['set', 'licenses', key, { key, label, status: 'active', isLifetime: t.lifetime, expiresAt: t.lifetime ? null : TS(Date.now() + t.hours * HOUR), durationDays: Math.floor(t.hours / 24), maxDevices: Math.min(20, Math.max(1, digits(v.max) || 1)), boundDevices: [bound], activatedAt: null, lastUsedAt: null, createdBy: S.user.uid, createdAt: NOW, updatedAt: NOW }]);
       ops.push(payOp({ key, customer: label, hours: t.hours, lifetime: t.lifetime, amount: t.amount }));
@@ -666,6 +676,14 @@ const ACT = {
   lock: (id) => {
     const off = byId('licenses', id).status === 'revoked';
     confirmDlg(off ? 'Mở khoá KEY này?' : 'Khoá KEY này?', off ? id + ' sẽ dùng lại được.' : id + ' sẽ ngừng dùng được, có thể mở lại.', off ? 'Mở khoá' : 'Khoá KEY', (v) => run(() => store.update('licenses', id, { status: off ? 'active' : 'revoked', updatedAt: NOW }), `${off ? 'Đã mở khoá' : 'Đã khoá'} ${id}${v.reason ? ' · ' + v.reason : ''}`), off ? 'ok' : 'warn', !off);
+  },
+  product: (id) => {
+    if (S.product === id || S.busy) return;
+    S.product = id;
+    try { localStorage.setItem('adm-product', id); } catch { /* private mode */ }
+    S.data.licenses = []; S.sel.clear(); S.q = '';
+    render();
+    load();
   },
   bulk: () => { const ids = [...S.sel]; confirmDlg('Khoá hàng loạt?', `Khoá ${ids.length} KEY đã chọn.`, 'Khoá các KEY', () => run(async () => { for (const id of ids) await store.update('licenses', id, { status: 'revoked', updatedAt: NOW }); S.sel.clear(); }, `Đã khoá ${ids.length} KEY`)); },
   delkey: (id) => confirmDlg('Xoá vĩnh viễn KEY?', id + ' — không thể hoàn tác.', 'Xoá KEY', (v) => run(() => store.del('licenses', id), `Đã xoá ${id} · ${v.reason}`), 'bad', true),
