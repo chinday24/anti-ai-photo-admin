@@ -318,8 +318,9 @@ service cloud.firestore {
     // ===============================================================
     match /trials_lich/{machineId} {
       function isLichTrial(data) {
-        return data.keys().hasOnly(['machineId', 'cpuLabel', 'source', 'startedAt', 'expiresAt', 'lastSeenAt', 'blocked', 'updatedAt', 'exportCount'])
+        return data.keys().hasOnly(['machineId', 'cpuLabel', 'source', 'startedAt', 'expiresAt', 'lastSeenAt', 'blocked', 'updatedAt', 'exportCount', 'trialStarted'])
           && data.keys().hasAll(['machineId', 'cpuLabel', 'source', 'startedAt', 'expiresAt', 'lastSeenAt', 'blocked', 'updatedAt', 'exportCount'])
+          && (!('trialStarted' in data) || data.trialStarted is bool)
           && data.machineId == machineId
           && data.cpuLabel is string && data.cpuLabel.size() <= 120
           && data.source == 'hardware_cpu'
@@ -339,18 +340,45 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().blocked == false
         && incoming().exportCount == 0
-        && incoming().expiresAt >= request.time + duration.value(175, 'm')
-        && incoming().expiresAt <= request.time + duration.value(185, 'm');
+        && (
+          // Register-only: visible in Admin immediately, but no trial time is consumed.
+          (incoming().trialStarted == false && incoming().expiresAt == request.time)
+          // Direct user start remains supported.
+          || (incoming().trialStarted == true
+            && incoming().expiresAt >= request.time + duration.value(175, 'm')
+            && incoming().expiresAt <= request.time + duration.value(185, 'm'))
+        );
 
       // The app may only report activity and a growing export count
       allow update: if isValidMachineId(machineId)
         && isLichTrial(incoming())
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['cpuLabel', 'expiresAt', 'blocked', 'exportCount', 'updatedAt']))
+          // Admin may start/reset a trial, adjust its expiry, or change its lock state.
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'cpuLabel', 'startedAt', 'expiresAt', 'trialStarted', 'blocked', 'exportCount', 'updatedAt'
+          ]))
+          // A device may start its own pending trial once, if the UI explicitly requests it.
+          || (
+            existing().trialStarted == false
+            && incoming().trialStarted == true
+            && incoming().startedAt == request.time
+            && incoming().expiresAt >= request.time + duration.value(175, 'm')
+            && incoming().expiresAt <= request.time + duration.value(185, 'm')
+            && incoming().blocked == existing().blocked
+            && incoming().exportCount == existing().exportCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'startedAt', 'expiresAt', 'trialStarted', 'lastSeenAt', 'updatedAt'
+            ])
+            && incoming().lastSeenAt == request.time
+          )
+          // Normal heartbeat/export reporting cannot extend a trial or alter its status.
           || (
             incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenAt', 'exportCount', 'updatedAt'])
             && incoming().lastSeenAt == request.time
+            && incoming().trialStarted == existing().trialStarted
+            && incoming().expiresAt == existing().expiresAt
+            && incoming().blocked == existing().blocked
             && incoming().exportCount >= existing().exportCount
             && (incoming().exportCount == existing().exportCount || incoming().exportCount <= 10)
           )
