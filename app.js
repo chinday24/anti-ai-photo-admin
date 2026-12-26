@@ -820,6 +820,26 @@ const bump = () => { clearTimeout(idle); if (S.user) idle = setTimeout(() => sto
 setInterval(() => { if (S.admin && !S.dlg && !S.busy && !document.hidden && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) load(true); }, 5 * 60e3);
 
 render();
+// Điện thoại: gắn tên cột vào từng ô để bảng hiển thị thành thẻ (xem CSS @media trong index.html).
+function labelTables() {
+  for (const table of document.querySelectorAll('.tw table')) {
+    const names = [...(table.tHead?.rows[0]?.cells || [])].map((c) => c.textContent.trim());
+    for (const row of table.tBodies[0]?.rows || []) [...row.cells].forEach((td, i) => {
+      if (td.colSpan > 1 || td.dataset.done) return;
+      td.dataset.done = '1';
+      if (td.querySelector('.btn:not([data-act=copy]):not([data-act=copykey])')) { td.classList.add('acts'); return; }
+      if (!names[i] || !td.childNodes.length) return;
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.append(...td.childNodes);
+      td.append(cell);
+      td.dataset.l = names[i];
+    });
+  }
+}
+for (const id of ['#app', '#modal']) new MutationObserver(labelTables).observe($(id), { childList: true });
+// giữ mục đang mở nằm trong tầm nhìn trên thanh menu ngang
+new MutationObserver(() => { const on = $('aside .menu.on'), bar = on?.parentElement; if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - 8; }).observe($('#app'), { childList: true });
 store = await firebaseStore();
 store.watchAuth(async (user) => {
   Object.assign(S, { user, admin: false, sup: false, perms: {}, dlg: null, member: null });

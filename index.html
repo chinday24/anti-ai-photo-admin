@@ -66,7 +66,37 @@ td{padding:12px 8px;border-top:1px solid var(--soft);vertical-align:middle}
 .lfoot{margin:18px 0 0}
 pre{white-space:pre-wrap;background:var(--soft);border-radius:12px;padding:12px;font:inherit;margin:0;min-height:140px}
 textarea.tpl{width:100%;min-height:160px}
-@media(max-width:760px){.shell{flex-direction:column}aside{width:100%;flex-direction:row;overflow-x:auto;padding:8px}aside .brand,.group{display:none}.menu{width:auto;flex:none}.foot{margin:0;padding:0 8px;display:flex;align-items:center;flex:none}.foot .who{display:none}main{padding:14px 10px}input,select,textarea{font-size:16px}.btn{min-height:40px}}
+@media(max-width:760px){
+.shell{flex-direction:column}
+aside{position:sticky;top:0;z-index:10;width:100%;flex-direction:row;overflow-x:auto;padding:6px 8px;border-bottom:1px solid var(--line);scrollbar-width:none}
+aside .brand,.group{display:none}.menu{width:auto;flex:none;gap:7px;padding:0 11px}.foot{margin:0;padding:0 8px;display:flex;align-items:center;flex:none}.foot .who{display:none}.foot>div{display:flex;flex:none}
+main{padding:12px 10px 32px;gap:10px}h1{font-size:18px}
+input,select,textarea{font-size:16px}.btn{min-height:40px}input[type=checkbox],input[type=radio]{width:20px;height:20px}
+main>.row:first-child>div:first-child{flex:1 0 100%}main>.row:first-child>.sp{display:none}
+main>.row:first-child{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;flex-shrink:0}main>.row:first-child:has(h1){flex-wrap:wrap}
+.row>select{flex:1 1 calc(50% - 8px);min-width:0;max-width:100%}input.search{flex:1 1 100%;min-width:0}
+.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stats>form,.stats>.card:has(pre){grid-column:1/-1}.card{padding:12px;border-radius:14px}.stat b{font-size:20px;overflow-wrap:anywhere}
+/* mỗi dòng bảng thành một thẻ; tiêu đề cột thành thanh nút sắp xếp */
+.tw{overflow:visible;padding:0;background:none;box-shadow:none}
+.tw table,.tw tbody,.tw thead{display:block;width:100%}
+.tw thead tr{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:8px}
+.tw th{display:flex;flex:none;align-items:center;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+.tw th:not(:has(.sorth,input)){display:none}
+.tw tbody tr{display:block;position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 12px;margin-bottom:10px}
+.tw td{display:flex;justify-content:space-between;align-items:center;gap:12px;border:0;padding:5px 0;text-align:right;min-width:0;overflow-wrap:anywhere}
+.tw td[data-l]:before{content:attr(data-l);color:var(--mut);font-size:11px;font-weight:600;text-align:left;flex:none}
+.tw td>.cell{min-width:0}
+.tw td:empty{display:none}
+.tw td.acts{display:block;border-top:1px solid var(--soft);margin-top:6px;padding-top:10px;text-align:left}
+.tw td.acts>.row{flex-wrap:wrap!important}
+.tw td.acts .btn:not(.sq){flex:1 1 auto}.tw td.acts .btn.sq{width:40px;min-height:40px}
+.tw td[colspan]{display:block;text-align:left}
+.ov{grid-template-columns:minmax(0,1fr);padding:0;align-items:end}
+.dlg,.dlg.wide{max-width:none;max-height:92vh;max-height:92dvh;border-radius:20px 20px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom));grid-template-columns:minmax(0,1fr)}
+.dlg input,.dlg select,.dlg textarea{min-width:0;width:100%}.dlg input[type=checkbox],.dlg input[type=radio]{width:20px}
+.dlg .tw{max-height:none!important}
+.toast{bottom:12px;width:max-content}
+}
 </style>
 </head>
 <body>
