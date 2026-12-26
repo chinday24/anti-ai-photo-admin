@@ -78,7 +78,7 @@ const presetOf = (p) => PRESETS.find((x) => permKey(x[3]) === permKey(p)) || nul
 
 const S = {
   product: (() => { try { return localStorage.getItem('adm-product') === 'lich' ? 'lich' : 'photo'; } catch { return 'photo'; } })(),
-  ready: false, user: null, admin: false, sup: false, perms: {}, err: '', busy: false, page: 'dash', range: 30, tab: 'recent', drawer: null, q: '', f: {}, sort: {}, sel: new Set(), hide: false, at: 0, member: null,
+  ready: false, bootError: '', user: null, admin: false, sup: false, perms: {}, err: '', busy: false, page: 'dash', range: 30, tab: 'recent', drawer: null, q: '', f: {}, sort: {}, sel: new Set(), hide: false, at: 0, member: null,
   data: { licenses: [], trials: [], admins: [], accessRequests: [], customers: [], payments: [], plans: [], priceHistory: [], auditLog: [], settings: [] },
   missing: [], dlg: null,
 };
@@ -98,7 +98,7 @@ const colName = (c) => (c === 'licenses' ? product().col : c === 'trials' ? prod
 async function firebaseStore() {
   const base = 'https://www.gstatic.com/firebasejs/11.6.1/';
   const [A, au, F] = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map((f) => import(base + f)));
-  const app = A.initializeApp(CFG), auth = au.getAuth(app), db = F.getFirestore(app, DB_ID);
+  const app = A.getApps().find((x) => x.name === '[DEFAULT]') || A.initializeApp(CFG);\n  const auth = au.getAuth(app), db = F.getFirestore(app, DB_ID);
   const enc = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v?.__now ? F.serverTimestamp() : v?.__ts !== undefined ? F.Timestamp.fromMillis(v.__ts) : v]));
   // gọi API trên Cloudflare Worker (worker/lib.js) kèm ID token của người đang đăng nhập
   const api = async (path, payload) => {
@@ -665,6 +665,11 @@ function openPalette() {
 }
 
 function render() {
+  if (S.bootError) {
+    $('#app').innerHTML = h`<div class="boot-screen" role="alert" style="padding:28px;text-align:center"><div style="max-width:420px;display:grid;justify-items:center;gap:12px"><img src="./logo.svg" alt="Admin"><h2>Chưa thể kết nối Admin</h2><p style="color:var(--mut);white-space:normal">${S.bootError}</p><button type="button" class="btn pri" id="boot-retry">Thử kết nối lại</button><small style="color:var(--mut)">Dữ liệu và tài khoản của bạn không bị xoá.</small></div></div>`.s;
+    $('#boot-retry')?.addEventListener('click', bootstrapAdmin, { once: true });
+    return;
+  }
   if (!S.ready) { $('#app').innerHTML = '<div class="boot-screen" role="status" aria-label="Loading"><img src="./logo.svg" alt="Admin"><span class="boot-spinner" aria-hidden="true"></span></div>'; return; }
   if (!S.admin) { $('#app').innerHTML = loginView().s; $('#modal').innerHTML = ''; $('#drawer').innerHTML = ''; shown = null; return; }
   if (!allowed(S.page)) S.page = PAGES.find((p) => allowed(p[0]))?.[0] || 'keys';
@@ -1186,33 +1191,63 @@ function labelTables() {
 for (const id of ['#app', '#modal']) new MutationObserver(labelTables).observe($(id), { childList: true });
 // giữ mục đang mở nằm trong tầm nhìn trên thanh menu ngang
 new MutationObserver(() => { const on = $('aside .menu.on'), bar = on?.parentElement; if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - 8; }).observe($('#app'), { childList: true });
-store = await firebaseStore();
-// vẽ lại khi dữ liệu trên máy chủ đổi; đang sửa dở một ô hay một form thì đợi xong mới vẽ
+// Khởi tạo có kiểm soát: lỗi tải Firebase / xác thực không được để trang treo ở loading.
 let liveT;
 const editing = () => S.dlg || S.busy || (S.page === 'perms' && S.member) || S.page === 'templates'
   || (document.activeElement?.matches('input:not([type=checkbox]), textarea, select') && document.activeElement.id !== 'q');
 function liveUpdate() {
   clearTimeout(liveT);
-  liveT = setTimeout(() => { if (!S.admin) return; if (editing()) return liveUpdate(); load(true); }, 400);
+  liveT = setTimeout(() => { if (!S.admin) return; if (editing()) return liveUpdate(); load(true).catch(showBootError); }, 400);
 }
-store.onChange?.(liveUpdate);
-store.watchAuth(async (user) => {
-  store.unwatch?.();
-  Object.assign(S, { user, admin: false, sup: false, perms: {}, dlg: null, member: null, drawer: null, at: 0 });
-  $('.cmd-backdrop')?.remove();
-  Object.keys(S.data).forEach((k) => (S.data[k] = []));
-  if (user) {
-    if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase())) Object.assign(S, { admin: true, sup: true });
-    else {
-      const a = await store.get('admins', user.uid).catch(() => null);
-      if (a?.disabled) S.err = `Tài khoản ${uname(user.email)} đã bị khoá. Hãy liên hệ Super Admin.`;
-      else if (a) Object.assign(S, { admin: true, sup: a.role === 'superadmin', perms: a.perms || DEFAULT_PERMS });
-      else {
-        S.err = `Tài khoản ${uname(user.email)} chưa được cấp quyền Admin. Hãy báo Super Admin.`;
-        if (user.emailVerified) await store.set('accessRequests', user.uid, { email: String(user.email).toLowerCase(), lastLoginAt: NOW }).catch(() => {});
+function showBootError(error) {
+  S.bootError = error?.message || 'Không thể kết nối dịch vụ khởi tạo Admin.';
+  S.ready = true;
+  render();
+}
+async function bootstrapAdmin() {
+  S.bootError = '';
+  S.ready = false;
+  render();
+  try {
+    store = await Promise.race([
+      firebaseStore(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Khởi tạo Firebase quá lâu. Hãy kiểm tra kết nối mạng rồi thử lại.')), 15000))
+    ]);
+    store.onChange?.(liveUpdate);
+    let authResolved = false;
+    const authTimer = setTimeout(() => {
+      if (!authResolved) showBootError(new Error('Chưa nhận được trạng thái đăng nhập từ Firebase. Hãy thử kết nối lại.'));
+    }, 15000);
+    store.watchAuth(async (user) => {
+      authResolved = true;
+      clearTimeout(authTimer);
+      try {
+        store.unwatch?.();
+        Object.assign(S, { user, admin: false, sup: false, perms: {}, dlg: null, member: null, drawer: null, at: 0, bootError: '' });
+        $('.cmd-backdrop')?.remove();
+        Object.keys(S.data).forEach((k) => (S.data[k] = []));
+        if (user) {
+          if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase())) Object.assign(S, { admin: true, sup: true });
+          else {
+            const a = await store.get('admins', user.uid).catch(() => null);
+            if (a?.disabled) S.err = `Tài khoản ${uname(user.email)} đã bị khoá. Hãy liên hệ Super Admin.`;
+            else if (a) Object.assign(S, { admin: true, sup: a.role === 'superadmin', perms: a.perms || DEFAULT_PERMS });
+            else {
+              S.err = `Tài khoản ${uname(user.email)} chưa được cấp quyền Admin. Hãy báo Super Admin.`;
+              if (user.emailVerified) await store.set('accessRequests', user.uid, { email: String(user.email).toLowerCase(), lastLoginAt: NOW }).catch(() => {});
+            }
+          }
+        }
+        S.ready = true;
+        bump();
+        render();
+        if (S.admin) await load();
+      } catch (error) {
+        showBootError(error);
       }
-    }
+    });
+  } catch (error) {
+    showBootError(error);
   }
-  S.ready = true; bump(); render();
-  if (S.admin) await load();
-});
+}
+bootstrapAdmin();
