@@ -1194,6 +1194,7 @@ for (const id of ['#app', '#modal']) new MutationObserver(labelTables).observe($
 new MutationObserver(() => { const on = $('aside .menu.on'), bar = on?.parentElement; if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - 8; }).observe($('#app'), { childList: true });
 // Khởi tạo có kiểm soát: lỗi tải Firebase / xác thực không được để trang treo ở loading.
 let liveT;
+let authStop;
 const editing = () => S.dlg || S.busy || (S.page === 'perms' && S.member) || S.page === 'templates'
   || (document.activeElement?.matches('input:not([type=checkbox]), textarea, select') && document.activeElement.id !== 'q');
 function liveUpdate() {
@@ -1206,6 +1207,8 @@ function showBootError(error) {
   render();
 }
 async function bootstrapAdmin() {
+  authStop?.();
+  authStop = null;
   S.bootError = '';
   S.ready = false;
   render();
@@ -1219,7 +1222,7 @@ async function bootstrapAdmin() {
     const authTimer = setTimeout(() => {
       if (!authResolved) showBootError(new Error('Chưa nhận được trạng thái đăng nhập từ Firebase. Hãy thử kết nối lại.'));
     }, 15000);
-    store.watchAuth(async (user) => {
+    authStop = store.watchAuth(async (user) => {
       authResolved = true;
       clearTimeout(authTimer);
       try {
@@ -1251,4 +1254,6 @@ async function bootstrapAdmin() {
     showBootError(error);
   }
 }
+// Khi mạng trở lại, tự khởi tạo lại nếu lần tải trước bị lỗi.
+window.addEventListener('online', () => { if (S.bootError) bootstrapAdmin(); });
 bootstrapAdmin();
