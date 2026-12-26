@@ -313,6 +313,52 @@ service cloud.firestore {
     }
 
     // Auto Lịch keys: same rules as /licenses
+    // ===============================================================
+    // /trials_lich/{machineId} — Auto Lịch: 3 hours per machine, at most 10 exported files
+    // ===============================================================
+    match /trials_lich/{machineId} {
+      function isLichTrial(data) {
+        return data.keys().hasOnly(['machineId', 'cpuLabel', 'source', 'startedAt', 'expiresAt', 'lastSeenAt', 'blocked', 'updatedAt', 'exportCount'])
+          && data.keys().hasAll(['machineId', 'cpuLabel', 'source', 'startedAt', 'expiresAt', 'lastSeenAt', 'blocked', 'updatedAt', 'exportCount'])
+          && data.machineId == machineId
+          && data.cpuLabel is string && data.cpuLabel.size() <= 120
+          && data.source == 'hardware_cpu'
+          && data.startedAt is timestamp && data.expiresAt is timestamp
+          && data.lastSeenAt is timestamp && data.updatedAt is timestamp
+          && data.blocked is bool
+          && data.exportCount is int && data.exportCount >= 0;
+      }
+
+      allow get: if isValidMachineId(machineId);
+      allow list: if isAdmin();
+
+      allow create: if isValidMachineId(machineId)
+        && isLichTrial(incoming())
+        && incoming().startedAt == request.time
+        && incoming().lastSeenAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().blocked == false
+        && incoming().exportCount == 0
+        && incoming().expiresAt >= request.time + duration.value(175, 'm')
+        && incoming().expiresAt <= request.time + duration.value(185, 'm');
+
+      // The app may only report activity and a growing export count
+      allow update: if isValidMachineId(machineId)
+        && isLichTrial(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['cpuLabel', 'expiresAt', 'blocked', 'exportCount', 'updatedAt']))
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenAt', 'exportCount', 'updatedAt'])
+            && incoming().lastSeenAt == request.time
+            && incoming().exportCount >= existing().exportCount
+            && (incoming().exportCount == existing().exportCount || incoming().exportCount <= 10)
+          )
+        );
+
+      allow delete: if isValidMachineId(machineId) && isAdmin();
+    }
+
     match /licenses_lich/{keyId} {
       // Exact-key lookup allows desktop/web app to verify a key the user already possesses.
       // Collection enumeration (list) is strictly restricted to admins.

@@ -87,9 +87,9 @@ const TS = (ms) => (ms == null ? null : { __ts: ms });
 let store;
 
 // One admin, two products: Auto Lịch keys live in their own collection
-const PRODUCTS = { photo: { name: 'Anti AI Photo', col: 'licenses', prefix: 'AAP' }, lich: { name: 'Auto Lịch', col: 'licenses_lich', prefix: 'LICH' } };
+const PRODUCTS = { photo: { name: 'Anti AI Photo', col: 'licenses', trials: 'trials', trialHours: 1, prefix: 'AAP' }, lich: { name: 'Auto Lịch', col: 'licenses_lich', trials: 'trials_lich', trialHours: 3, prefix: 'LICH' } };
 const product = () => PRODUCTS[S.product] || PRODUCTS.photo;
-const colName = (c) => (c === 'licenses' ? product().col : c);
+const colName = (c) => (c === 'licenses' ? product().col : c === 'trials' ? product().trials : c);
 
 async function firebaseStore() {
   const base = 'https://www.gstatic.com/firebasejs/11.6.1/';
@@ -378,8 +378,8 @@ const VIEW = {
     const list = all.filter((t) => (!S.f.state || trialState(t) === S.f.state) && match(t.machineId || t.id, t.cpuLabel));
     return h`<div class="stats">${stat('Tổng máy', all.length)}${stat('Đang dùng thử', n('active'), 'var(--ok)')}${stat('Đã hết giờ', n('expired'), 'var(--wn)')}${stat('Đã khoá', n('blocked'), 'var(--bad)')}</div>
     ${chips([['', 'Tất cả', all.length], ['active', 'Đang dùng thử', n('active')], ['expired', 'Hết giờ', n('expired')], ['blocked', 'Đã khoá', n('blocked')]])}<div class="row">${search('Tìm theo mã máy hoặc cấu hình')}</div>
-    ${table([th('Máy', 'trials.machine'), th('Hạn', 'trials.exp'), th('Trạng thái', 'trials.state'), th('Thao tác')], sorted('trials', list).map((t) => h`<tr><td><b>${t.machineId || t.id}</b><div class="mut">${t.cpuLabel}</div></td><td>${dt(t.expiresAt)}<div class="mut">${left(t.expiresAt || 0)}</div></td><td><span class="tag ${trialState(t)}">${STATE_TEXT[trialState(t)]}</span></td>
-    <td><div class="row">${can('trials', 'time') && h`${btn('ttime', t.id, 'Thời gian')}${btn('treset', t.id, 'Reset 1h')}`}${can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Tạo KEY', 'pri')}${can('trials', 'lock') && btn('tblock', t.id, t.blocked ? 'Mở khoá' : 'Khoá máy', t.blocked ? 'ok' : 'warn')}${S.sup && btn('tdel', t.id, 'Xoá', 'bad')}</div></td></tr>`))}`;
+    ${table([th('Máy', 'trials.machine'), th('Hạn', 'trials.exp'), th('Trạng thái', 'trials.state'), th('Thao tác')], sorted('trials', list).map((t) => h`<tr><td><b>${t.machineId || t.id}</b><div class="mut">${t.cpuLabel}</div>${t.lastSeenAt && h`<div class="mut">Gần nhất: ${dt(t.lastSeenAt)}</div>`}${t.exportCount != null && h`<div class="mut">Đã xuất: ${t.exportCount}/10 file</div>`}</td><td>${dt(t.expiresAt)}<div class="mut">${left(t.expiresAt || 0)}</div></td><td><span class="tag ${trialState(t)}">${STATE_TEXT[trialState(t)]}</span></td>
+    <td><div class="row">${can('trials', 'time') && h`${btn('ttime', t.id, 'Thời gian')}${btn('treset', t.id, `Reset ${product().trialHours}h`)}`}${can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Tạo KEY', 'pri')}${can('trials', 'lock') && btn('tblock', t.id, t.blocked ? 'Mở khoá' : 'Khoá máy', t.blocked ? 'ok' : 'warn')}${S.sup && btn('tdel', t.id, 'Xoá', 'bad')}</div></td></tr>`))}`;
   },
   revenue() {
     const mine = S.data.payments.filter((p) => S.sup || p.by === S.user.uid);
@@ -698,7 +698,7 @@ const ACT = {
   ckeys: (id) => { const c = customers().find((x) => x.id === id); open({ redraw: () => ACT.ckeys(id), title: 'KEY của khách: ' + c.name, wide: true, body: table([th('Mã KEY', 'ckeys.key'), th('Thời hạn', 'ckeys.exp'), th('Thiết bị', 'ckeys.dev'), th('Trạng thái', 'ckeys.state')], sorted('ckeys', c.keys).map((k) => h`<tr><td><b>${k.key}</b></td><td>${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}</td><td>${(k.boundDevices || []).length}/${k.maxDevices || 1}</td><td><span class="tag ${health(k)}">${STATE_TEXT[health(k)]}</span></td></tr>`)) }); },
   xcust: () => csv('khach-hang', [['Khách', 'Liên hệ', 'Số KEY'], ...customers().map((c) => [c.name, c.contact, c.keys.length])]),
   ttime: (id) => open({ title: 'Đổi thời gian dùng thử', ok: 'Áp dụng', body: field('Số phút cộng thêm (số âm để trừ)', 'min', 60, 'type="number" required'), submit: (v) => setTrial(id, { expiresAt: TS(Math.max(Date.now(), byId('trials', id).expiresAt || 0) + Number(v.min) * 6e4) }, `Đã đổi giờ máy ${id}`) }),
-  treset: (id) => confirmDlg('Đặt lại 1 giờ dùng thử?', 'Hạn mới được tính từ bây giờ.', 'Đặt lại', () => setTrial(id, { expiresAt: TS(Date.now() + HOUR), blocked: false }, `Đã đặt lại 1 giờ cho ${id}`), 'warn'),
+  treset: (id) => confirmDlg(`Đặt lại ${product().trialHours} giờ dùng thử?`, 'Hạn mới được tính từ bây giờ.', 'Đặt lại', () => setTrial(id, { expiresAt: TS(Date.now() + product().trialHours * HOUR), blocked: false, ...(S.product === 'lich' ? { exportCount: 0 } : {}) }, `Đã đặt lại giờ cho ${id}`), 'warn'),
   tblock: (id) => { const b = !byId('trials', id).blocked; confirmDlg(b ? 'Khoá máy dùng thử?' : 'Mở khoá máy?', id, b ? 'Khoá máy' : 'Mở khoá', () => setTrial(id, { blocked: b }, `${b ? 'Đã khoá' : 'Đã mở khoá'} máy ${id}`), b ? 'warn' : 'ok'); },
   tdel: (id) => confirmDlg('Xoá máy dùng thử?', id + ' — máy có thể được dùng thử lại.', 'Xoá', () => run(() => store.del('trials', id), `Đã xoá máy ${id}`)),
   refund: (id) => confirmDlg('Ghi nhận hoàn tiền?', 'Khoản thu này sẽ bị trừ khỏi doanh thu.', 'Hoàn tiền', () => run(() => store.update('payments', id, { refunded: true }), 'Đã ghi hoàn tiền'), 'warn'),
