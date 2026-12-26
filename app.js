@@ -665,7 +665,7 @@ function openPalette() {
 }
 
 function render() {
-  if (!S.ready) { $('#app').innerHTML = '<p style="padding:24px">Đang tải…</p>'; return; }
+  if (!S.ready) { $('#app').innerHTML = '<div class="boot-screen" role="status" aria-label="Loading"><img src="./logo.svg" alt="Admin"><span class="boot-spinner" aria-hidden="true"></span></div>'; return; }
   if (!S.admin) { $('#app').innerHTML = loginView().s; $('#modal').innerHTML = ''; $('#drawer').innerHTML = ''; shown = null; return; }
   if (!allowed(S.page)) S.page = PAGES.find((p) => allowed(p[0]))?.[0] || 'keys';
   const focus = document.activeElement?.id, pos = document.activeElement?.selectionStart;
