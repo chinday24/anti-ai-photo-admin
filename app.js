@@ -24,6 +24,7 @@ const fmtVal = (v) => Array.isArray(v) ? v.map(fmtVal).join('') : v instanceof S
 const h = (s, ...v) => new Safe(s.reduce((o, p, i) => o + p + (i < v.length ? fmtVal(v[i]) : ''), ''));
 
 const ICON = {
+  more3: 'M5 12h.01M12 12h.01M19 12h.01', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', chip: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   revBox:'M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
   revPie:'M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z',
   revList:'M5 3h14v18l-3-2-4 2-4-2-3 2ZM9 8h6M9 12h6M9 16h3',
@@ -32,14 +33,17 @@ const ICON = {
   keys: 'M15 7a4 4 0 1 1-3.5 6L4 20v-3l6-6a4 4 0 0 1 5-4z', customers: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 7M22 21a7 7 0 0 0-4-6',
   trials: 'M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9', revenue: 'M3 6h18v12H3zM3 10h18', sales: 'M5 20V10M12 20V4M19 20v-7',
   pricing: 'M3 12V4h8l10 10-7 7zM7.5 8h.01', perms: 'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z', templates: 'M4 5h16v11H9l-5 4z', logs: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
+  dash: 'M3 3v18h18M7 14l4-4 3 3 5-6', settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
+  bell: 'M6 9a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21h4', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5', more: 'M4 6h16M4 12h16M4 18h16',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4', unlock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8-1', trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14', msg: 'M4 5h16v11H9l-5 4z', unbind: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4',
 };
 const ic = (n) => h`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[n]}"/></svg>`;
 
 const PAGES = [
-  ['keys', 'License Key', 'Quản lý License Key', 'Khách & KEY'], ['customers', 'Khách hàng', 'Quản lý khách hàng'], ['trials', 'Dùng thử', 'Quản lý máy dùng thử'],
+  ['dash', 'Tổng quan', 'Tổng quan hệ thống'], ['keys', 'Quản lý KEY', 'Quản lý KEY', 'Khách & KEY'], ['customers', 'Khách hàng', 'Quản lý khách hàng'], ['trials', 'Dùng thử (Trial)', 'Quản lý Dùng thử (Trial)'],
   ['revenue', 'Doanh thu', 'Bảng Thống Kê Doanh Thu & Hiệu Suất Bán Hàng', 'Tài chính'], ['sales', 'Doanh số', 'Doanh số · Xếp hạng'], ['pricing', 'Bảng giá', 'Bảng giá'],
   ['perms', 'Phân quyền', 'Phân quyền quản trị', 'Hệ thống'], ['templates', 'Mẫu tin nhắn', 'Mẫu tin nhắn gửi khách'], ['logs', 'Lịch sử', 'Lịch sử hoạt động'],
+  ['settings', 'Cài đặt', 'Cài đặt giao diện'],
 ];
 const MATRIX = {
   keys: { view: 'Xem', create: 'Tạo / gia hạn', unbind: 'Gỡ máy', lock: 'Khoá / mở', delete: 'Xoá', export: 'Xuất' },
@@ -74,12 +78,12 @@ const presetOf = (p) => PRESETS.find((x) => permKey(x[3]) === permKey(p)) || nul
 
 const S = {
   product: (() => { try { return localStorage.getItem('adm-product') === 'lich' ? 'lich' : 'photo'; } catch { return 'photo'; } })(),
-  ready: false, user: null, admin: false, sup: false, perms: {}, err: '', busy: false, page: 'keys', q: '', f: {}, sort: {}, sel: new Set(), hide: false, at: 0, member: null,
+  ready: false, user: null, admin: false, sup: false, perms: {}, err: '', busy: false, page: 'dash', range: 30, tab: 'recent', drawer: null, q: '', f: {}, sort: {}, sel: new Set(), hide: false, at: 0, member: null,
   data: { licenses: [], trials: [], admins: [], accessRequests: [], customers: [], payments: [], plans: [], priceHistory: [], auditLog: [], settings: [] },
   missing: [], dlg: null,
 };
 const can = (sec, act = 'view') => S.sup || Boolean(S.perms?.[sec]?.[act]);
-const allowed = (p) => ['perms', 'logs'].includes(p) ? S.sup : p === 'sales' ? can('revenue') : can(p);
+const allowed = (p) => p === 'settings' ? true : p === 'dash' ? can('keys') : ['perms', 'logs'].includes(p) ? S.sup : p === 'sales' ? can('revenue') : can(p);
 
 /* ---------- storage: Firebase ---------- */
 const NOW = { __now: true };
@@ -107,10 +111,33 @@ async function firebaseStore() {
     if (!r.ok) throw new Error(body.error || `Máy chủ lỗi (${r.status}).`);
     return body;
   };
+  // Mỗi collection chỉ đọc đủ một lần, sau đó Firestore chỉ gửi phần thay đổi
+  const live = new Map();
+  let changed = () => {};
+  const watch = (c) => {
+    const name = c === 'auditLog' ? c : colName(c);
+    if (!live.has(name)) {
+      const entry = {};
+      entry.ready = new Promise((resolve, reject) => {
+        const q = c === 'auditLog' ? F.query(F.collection(db, c), F.orderBy('at', 'desc'), F.limit(500)) : F.collection(db, name);
+        let first = true;
+        entry.stop = F.onSnapshot(q, (snap) => {
+          entry.rows = snap.docs.map((d) => ({ id: d.id, ...dec(d.data()) }));
+          if (first) { first = false; resolve(); } else changed();
+        }, (err) => { live.delete(name); reject(err); });
+      });
+      live.set(name, entry);
+    }
+    const entry = live.get(name);
+    return entry.ready.then(() => structuredClone(entry.rows));
+  };
+  const unwatch = () => { live.forEach((e) => e.stop?.()); live.clear(); };
   const dec = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v.toMillis === 'function' ? v.toMillis() : v]));
   return {
     // tải đủ mọi bản ghi để tổng tiền không bị thiếu; riêng lịch sử chỉ lấy 500 dòng mới nhất
-    list: async (c) => (await F.getDocs(c === 'auditLog' ? F.query(F.collection(db, c), F.orderBy('at', 'desc'), F.limit(500)) : F.collection(db, colName(c)))).docs.map((d) => ({ id: d.id, ...dec(d.data()) })),
+    list: watch,
+    onChange: (cb) => { changed = cb; },
+    unwatch,
     get: async (c, id) => { const s = await F.getDoc(F.doc(db, colName(c), id)); return s.exists() ? { id, ...dec(s.data()) } : null; },
     set: (c, id, o) => F.setDoc(F.doc(db, colName(c), id), enc(o)),
     update: (c, id, o) => F.updateDoc(F.doc(db, colName(c), id), enc(o)),
@@ -151,7 +178,12 @@ const ym = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String
 const money = (n) => (Number(n) || 0).toLocaleString('vi-VN') + ' đ';
 const norm = (s) => String(s || '').trim().toUpperCase().replace(/\s+/g, '');
 let toastT;
-function toast(m) { $('#toast').innerHTML = h`<div class="toast" role="status">${m}</div>`.s; clearTimeout(toastT); toastT = setTimeout(() => ($('#toast').innerHTML = ''), 4000); }
+let undoNow = null;
+function toast(m, undo) {
+  undoNow = undo || null;
+  $('#toast').innerHTML = h`<div class="toast" role="status"><span>${m}</span>${undo && h`<button type="button" data-act="toastundo">Hoàn tác</button>`}</div>`.s;
+  clearTimeout(toastT); toastT = setTimeout(() => { $('#toast').innerHTML = ''; undoNow = null; }, undo ? 7000 : 4000);
+}
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Đã sao chép'); } catch { prompt('Nhấn giữ để sao chép:', text); } }
 function health(k) {
   if (k.status === 'revoked') return 'revoked';
@@ -159,18 +191,31 @@ function health(k) {
   const d = (k.expiresAt || 0) - Date.now();
   return d <= 0 ? 'expired' : d <= 7 * DAY ? 'expiring' : 'active';
 }
+function rel(ms) {
+  const d = ms - Date.now();
+  if (d <= 0) return 'Hết hạn';
+  const m = Math.ceil(d / 6e4);
+  return m < 60 ? `Còn ${m}p` : d < DAY ? `Còn ${Math.floor(m / 60)}g ${m % 60}p` : `Còn ${Math.ceil(d / DAY)} ngày`;
+}
+const soon = (k) => k.status !== 'revoked' && !k.isLifetime && (k.expiresAt || 0) > Date.now() && k.expiresAt - Date.now() < DAY;
+const expiry = (ms) => h`<span class="tag ${ms <= Date.now() ? 'expired' : ms - Date.now() < DAY ? 'expiring' : 'active'}" title="${dt(ms)}">${rel(ms)}</span>`;
 const trialState = (t) => t.blocked ? 'blocked' : (t.expiresAt || 0) > Date.now() ? 'active' : 'expired';
 const STATE_TEXT = { active: 'Hoạt động', expiring: 'Sắp hết hạn', expired: 'Hết hạn', revoked: 'Đã khoá', blocked: 'Đã khoá' };
 const left = (ms) => { const d = ms - Date.now(); return d <= 0 ? 'Đã hết hạn' : d < HOUR ? `Còn ${Math.ceil(d / 6e4)} phút` : d < 2 * DAY ? `Còn ${Math.ceil(d / HOUR)} giờ` : `Còn ${Math.ceil(d / DAY)} ngày`; };
 const custId = (name) => encodeURIComponent(name.trim().toLowerCase()).replace(/%/g, '_').replace(/\./g, '-').slice(0, 128);
 function customers() {
   const map = new Map();
-  const add = (name) => { const id = custId(name); if (!map.has(id)) map.set(id, { id, name, contact: '', pinned: false, keys: [] }); return map.get(id); };
-  S.data.customers.forEach((c) => Object.assign(add(c.name || c.id), { contact: c.contact || '', pinned: !!c.pinned }));
+  const add = (name) => { const id = custId(name); if (!map.has(id)) map.set(id, { id, name, contact: '', note: '', pinned: false, keys: [] }); return map.get(id); };
+  S.data.customers.forEach((c) => Object.assign(add(c.name || c.id), { contact: c.contact || '', note: c.note || '', pinned: !!c.pinned }));
   S.data.licenses.forEach((k) => k.label && add(k.label).keys.push(k));
   const first = (c) => Math.min(...c.keys.map((k) => k.createdAt || 0), 9e15);
   [...map.values()].sort((a, b) => first(a) - first(b) || a.name.localeCompare(b.name, 'vi')).forEach((c, i) => (c.code = 'KH-' + String(i + 1).padStart(3, '0')));
   return [...map.values()].sort((a, b) => b.pinned - a.pinned || a.name.localeCompare(b.name, 'vi'));
+}
+// set() replaces the whole record, so always carry over the fields that are not being changed
+function saveCust(name, patch) {
+  const id = custId(name), old = S.data.customers.find((c) => c.id === id) || S.data.customers.find((c) => custId(c.name || c.id) === id) || {};
+  return store.set('customers', id, { name: old.name || name.trim(), contact: old.contact || '', pinned: !!old.pinned, ...(old.note && { note: old.note }), ...patch });
 }
 const kind = (p) => { const k = S.data.licenses.find((x) => x.id === p.key); return k && Math.abs((k.createdAt || 0) - p.at) < 5000 ? 'Tạo mới' : 'Gia hạn'; };
 const paidFor = (key) => S.data.payments.some((p) => p.key === key && !p.refunded);
@@ -181,7 +226,7 @@ const message = (k) => (S.data.settings.find((s) => s.id === 'template')?.text |
 
 /* ---------- hours <-> money, from the price list ---------- */
 const MAXH = 87600;
-const timed = () => S.data.plans.filter((p) => p.hours > 0 && p.price > 0);
+const timed = () => S.data.plans.filter((p) => p.active !== false && p.hours > 0 && p.price > 0);
 // thứ tự đã lưu; gói chưa có thứ tự được chèn theo thời hạn (Vĩnh viễn cuối)
 const span = (p) => p.hours || 9e9;
 function sortedPlans() {
@@ -200,7 +245,7 @@ function combo(hours) {
 async function saveOrder(list) {
   await store.batch(list.map((p, i) => ['update', 'plans', p.id, { order: i }])).catch((e) => { throw e?.code === 'permission-denied' ? new Error('Chưa lưu được thứ tự: cần Publish Rules mới.') : e; });
 }
-const lifePlan = () => S.data.plans.find((p) => p.hours === 0 && p.price > 0);
+const lifePlan = () => S.data.plans.find((p) => p.active !== false && p.hours === 0 && p.price > 0);
 let costCache = [null, null];
 // cheapest combination of plans that covers at least h hours
 function costTable() {
@@ -270,10 +315,10 @@ async function autoGrant() {
   } catch { return false; }
 }
 async function log(action) { try { await store.set('auditLog', uid(), { action, by: S.user.email, at: NOW }); } catch { /* rules not published */ } }
-async function run(fn, done) {
+async function run(fn, done, undo) {
   if (S.busy) return;
   S.busy = true;
-  try { await fn(); S.dlg = null; const msg = typeof done === 'function' ? done() : done; if (msg) { toast(msg); await log(msg); } await load(); }
+  try { await fn(); S.dlg = null; const msg = typeof done === 'function' ? done() : done; if (msg) await log(msg); await load(); if (msg) toast(msg, undo?.()); }
   catch (e) { toast('Lỗi: ' + (e?.message || e)); }
   finally { S.busy = false; render(); }
 }
@@ -299,7 +344,7 @@ const hoursOf = (p) => p.lifetime ? Infinity : p.hours || 0;
 const span0 = (p) => p.hours || Infinity; // Vĩnh viễn dài nhất
 const SORT = {
   keys: { key: (k) => k.key, cust: (k) => k.label || '', exp: (k) => k.isLifetime ? Infinity : k.expiresAt || 0, dev: (k) => (k.boundDevices || []).length, state: (k) => STATE_TEXT[health(k)] },
-  cust: { name: (c) => c.name, contact: (c) => c.contact || '', keys: (c) => c.keys.length, paid: (c) => paidBy(c) },
+  cust: { name: (c) => c.name, contact: (c) => c.contact || '', keys: (c) => c.keys.length, paid: (c) => paidBy(c), last: (c) => lastBuy(c) },
   trials: { machine: (t) => t.machineId || t.id, exp: (t) => t.expiresAt || 0, state: (t) => STATE_TEXT[trialState(t)] },
   revenue: { at: (p) => p.at, cust: (p) => p.customer || '', key: (p) => p.key, kind: (p) => kind(p), hours: hoursOf, amount: (p) => p.amount, by: (p) => p.byEmail },
   sales: { rank: (r) => r.rank, by: (r) => r.email, n: (r) => r.n, hours: (r) => r.h, amount: (r) => r.a },
@@ -330,56 +375,140 @@ const stat = (label, value, color) => h`<div class="card stat" style="--c:${colo
 const chips = (items) => h`<div class="row">${items.map(([v, t, n]) => h`<button class="btn chip ${(S.f.state || '') === v ? 'on' : ''}" data-act="chip" data-id="${v}">${t} ${n}</button>`)}</div>`;
 const btn = (act, id, label, cls = '', off = false) => h`<button type="button" class="btn ${cls}" data-act="${act}" data-id="${id}" ${off ? 'disabled' : ''}>${label}</button>`;
 const ibtn = (act, id, icon, title, cls = '', off = false) => h`<button type="button" class="btn sq ${cls}" data-act="${act}" data-id="${id}" title="${title}" aria-label="${title}" ${off ? 'disabled' : ''}>${ic(icon)}</button>`;
-const table = (head, rows, empty = 'Chưa có dữ liệu') => h`<div class="card tw"><table><thead><tr>${head}</tr></thead><tbody>${rows.length ? rows : h`<tr><td colspan="${head.length}" class="mut">${empty}</td></tr>`}</tbody></table></div>`;
+const table = (head, rows, empty = 'Chưa có dữ liệu') => h`<div class="card tw"><table><thead><tr>${head}</tr></thead><tbody>${rows.length ? rows : h`<tr><td colspan="${head.length}" class="mut"><div class="empty">${filtered() ? h`Không có kết quả phù hợp bộ lọc.${btn('clear', '', 'Xóa bộ lọc')}` : empty}</div></td></tr>`}</tbody></table></div>`;
 const search = (ph) => h`<input class="search" id="q" value="${S.q}" placeholder="${ph}" aria-label="${ph}">`;
+const filtered = () => Boolean(S.q) || Object.values(S.f).some(Boolean);
 const match = (...v) => !S.q || v.join(' ').toLowerCase().includes(S.q.trim().toLowerCase());
 
 function keyList() {
   const list = S.data.licenses.filter((k) => {
     const st = S.f.state, hs = health(k), used = (k.boundDevices || []).length, d = (k.expiresAt || 0) - Date.now();
-    if (st && !(st === hs || (st === 'active' && hs === 'expiring'))) return false;
+    if (st === 'soon' ? !soon(k) : st && !(st === hs || (st === 'active' && hs === 'expiring'))) return false;
     if (S.f.cust && custId(k.label || '') !== S.f.cust) return false;
     if (S.f.dev === 'none' && used) return false;
     if (S.f.dev === 'full' && used < (k.maxDevices || 1)) return false;
     if (S.f.exp && (k.isLifetime || d <= 0 || d > Number(S.f.exp) * DAY)) return false;
-    return match(k.key, k.label, ...(k.boundDevices || []));
+    const contact = S.data.customers.find((c) => c.id === custId(k.label || ''))?.contact || '';
+    const phone = S.q.replace(/[\s.+-]/g, '');
+    if (/^\d{4,}$/.test(phone) && contact.replace(/[\s.+-]/g, '').includes(phone)) return true;
+    return match(k.key, k.label, contact, ...(k.boundDevices || []));
   });
   return sorted('keys', list);
 }
 
 /* ---------- pages ---------- */
+const contactOf = (name) => S.data.customers.find((c) => custId(c.name || c.id) === custId(name || ''))?.contact || '';
+const keyOfMachine = (m) => S.data.licenses.find((k) => (k.boundDevices || []).includes(m));
+const converted = (t) => Boolean(keyOfMachine(t.machineId || t.id));
+const TRIAL_FILTER = { active: (t) => !converted(t) && trialState(t) === 'active', expired: (t) => !converted(t) && trialState(t) === 'expired', done: converted, blocked: (t) => trialState(t) === 'blocked' };
+function ago(ms) {
+  if (!ms) return '—';
+  const m = Math.max(1, Math.round((Date.now() - ms) / 6e4));
+  return m < 60 ? `${m} phút trước` : m < 1440 ? `${Math.floor(m / 60)} giờ trước` : m < 2880 ? 'Hôm qua' : m < 10080 ? `${Math.floor(m / 1440)} ngày trước` : m < 43200 ? `${Math.floor(m / 10080)} tuần trước` : new Date(ms).toLocaleDateString('vi-VN');
+}
+const lastBuy = (c) => Math.max(0, ...S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).map((p) => p.at));
+const smartTable = (cls, head, rows, empty = 'Chưa có dữ liệu') => h`<div class="card tw smart ${cls}"><table><thead><tr>${head}</tr></thead><tbody>${rows.length ? rows : h`<tr><td colspan="${head.length}" class="mut c-empty"><div class="empty">${filtered() ? h`Không có kết quả phù hợp bộ lọc.${btn('clear', '', 'Xóa bộ lọc')}` : empty}</div></td></tr>`}</tbody></table></div>`;
+const counted = (items) => chips(items.map(([v, t, n]) => [v, t, h`(${n.toLocaleString('vi-VN')})`]));
+const ACCENTS = ['#2563eb', '#0d8a72', '#7c4fd6', '#d97706', '#db2777', '#475569'];
+const PRESET_LABEL = { full: 'Toàn quyền', sales: 'Bán hàng', support: 'Chăm sóc khách', view: 'Chỉ xem' };
+const staffPreset = (a) => isSuperRow(a) ? 'full' : presetOf(a.perms || DEFAULT_PERMS)?.[0] || '';
+const activeTrialMachines = () => new Set(S.data.trials.filter((t) => trialState(t) === 'active').map((t) => t.machineId || t.id));
+const CUST_FILTER = {
+  vip: (c) => c.pinned,
+  new: (c) => c.keys.length > 0 && new Date(Math.min(...c.keys.map((k) => k.createdAt || 0))).toDateString() === new Date().toDateString(),
+  trial: (c) => { const on = activeTrialMachines(); return c.keys.some((k) => (k.boundDevices || []).some((d) => on.has(d))); },
+  idle: (c) => !c.keys.some((k) => ['active', 'expiring'].includes(health(k))),
+};
+const myPays = () => S.data.payments.filter((p) => !p.refunded && (S.sup || p.by === S.user.uid));
+// one value per bucket, oldest first
+function series(items, at, value, days, buckets = 12) {
+  const out = new Array(buckets).fill(0), start = Date.now() - days * DAY;
+  items.forEach((x) => { const t = at(x); if (t >= start && t <= Date.now()) out[Math.min(buckets - 1, Math.floor((t - start) / (days * DAY) * buckets))] += value(x); });
+  return out;
+}
+function spark(values, cls = 'spark') {
+  const max = Math.max(1, ...values), pts = values.map((v, i) => `${(i / (values.length - 1) * 100).toFixed(1)},${(30 - v / max * 27).toFixed(1)}`).join(' ');
+  return h`<svg class="${cls}" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,32 ${pts} 100,32"/><polyline points="${pts}"/></svg>`;
+}
+function trend(items, at, value, days) {
+  const now = Date.now(), sum = (from, to) => items.filter((x) => at(x) > from && at(x) <= to).reduce((a, x) => a + value(x), 0);
+  const cur = sum(now - days * DAY, now), prev = sum(now - 2 * days * DAY, now - days * DAY);
+  if (!prev) return h`<span class="mut">Kỳ trước chưa có số liệu</span>`;
+  const pct = (cur - prev) / prev * 100;
+  return h`<span class="tag ${pct >= 0 ? 'active' : 'expired'}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span>`;
+}
+
 const VIEW = {
+  dash() {
+    const days = S.range, since = Date.now() - days * DAY, money_ = can('revenue');
+    const pays = money_ ? myPays() : [], keys = S.data.licenses, made = (k) => k.createdAt || 0, one = () => 1;
+    const started = (t) => t.startedAt || t.createdAt || 0, hasStart = S.data.trials.some(started);
+    const live = keys.filter((k) => ['active', 'expiring'].includes(health(k))), ending = keys.filter(soon);
+    const kpi = (label, value, extra, line, act, id) => h`<button type="button" class="card kpi" data-act="${act}" data-id="${id}"><span class="mut">${label}</span><b>${value}</b>${extra}${line && spark(line)}</button>`;
+    const inRange = pays.filter((p) => p.at >= since);
+    const top = Object.entries(inRange.reduce((o, p) => { const n = p.customer || '—'; o[n] = (o[n] || 0) + p.amount; return o; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const recent = [...pays].sort((a, b) => b.at - a.at).slice(0, 6);
+    return h`<div class="row">${[[7, '7 ngày'], [30, '30 ngày'], [90, '90 ngày']].map(([d, t]) => h`<button type="button" class="btn chip ${days === d ? 'on' : ''}" data-act="range" data-id="${d}">${t}</button>`)}<span class="sp"></span>${can('keys', 'create') && btn('new', '', '+ Tạo KEY mới', 'pri')}</div>
+    <div class="kpis">${money_ && kpi('Doanh thu', money(inRange.reduce((a, p) => a + p.amount, 0)), trend(pays, (p) => p.at, (p) => p.amount, days), series(pays, (p) => p.at, (p) => p.amount, days), 'page', 'revenue')}
+    ${kpi('KEY hoạt động', live.length, h`<span class="mut">${keys.filter((k) => made(k) >= since).length} KEY mới trong kỳ</span>`, series(keys, made, one, days), 'go', 'active')}
+    ${kpi('Trial mới', hasStart ? S.data.trials.filter((t) => started(t) >= since).length : '—', hasStart ? trend(S.data.trials, started, one, days) : h`<span class="mut">Chưa ghi ngày bắt đầu</span>`, hasStart && series(S.data.trials, started, one, days), 'page', 'trials')}
+    ${kpi('Sắp hết hạn', ending.length, h`<span class="mut">trong 24 giờ tới</span>`, null, 'go', 'soon')}</div>
+    ${money_ && h`<div class="dashgrid"><div class="card"><h2>Biểu đồ doanh thu · ${days} ngày</h2>${spark(series(pays, (p) => p.at, (p) => p.amount, days, days > 30 ? 30 : days), 'area')}<div class="row mut"><span>${new Date(since).toLocaleDateString('vi-VN')}</span><span class="sp"></span><span>Hôm nay</span></div></div>
+    <div class="card"><div class="row">${[['recent', 'Hoạt động gần đây'], ['top', 'Top khách hàng']].map(([v, t]) => h`<button type="button" class="btn chip ${S.tab === v ? 'on' : ''}" data-act="tab" data-id="${v}">${t}</button>`)}</div>
+    <ul class="lines">${S.tab === 'top' ? top.map(([n, a]) => h`<li><span>${n}</span><b>${money(a)}</b></li>`) : recent.map((p) => h`<li><span>${p.customer || '—'}<div class="mut">${kind(p)} · ${dt(p.at)}</div></span><b>${money(p.amount)}</b></li>`)}${!(S.tab === 'top' ? top : recent).length && h`<li class="mut">Chưa có dữ liệu</li>`}</ul></div></div>`}`;
+  },
+  settings() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    return h`<div class="card"><h2>Giao diện</h2><div class="row"><button type="button" class="btn chip ${dark ? '' : 'on'}" data-act="light">Sáng</button><button type="button" class="btn chip ${dark ? 'on' : ''}" data-act="dark">Tối</button></div>
+    <h2 style="margin-top:14px">Màu chủ đạo</h2><div class="row">${ACCENTS.map((c) => h`<button type="button" class="swatch" style="background:${c}" data-act="accent" data-id="${c}" aria-label="Màu ${c}"></button>`)}</div></div>
+    ${S.sup && h`<div class="card row"><b>Yêu cầu truy cập</b><span class="tag ${S.data.accessRequests.length ? 'expiring' : 'active'}">${S.data.accessRequests.length}</span><span class="sp"></span>${btn('page', 'perms', 'Xem phân quyền')}${btn('page', 'logs', 'Mở Audit Log')}</div>`}
+    <div class="card"><h2>Phím tắt</h2><p><kbd>Ctrl/⌘ K</kbd> tìm nhanh · <kbd>/</kbd> ô tìm kiếm · <kbd>N</kbd> tạo KEY · <kbd>Esc</kbd> đóng</p></div>`;
+  },
   keys() {
     const all = S.data.licenses, n = (s) => all.filter((k) => health(k) === s).length, list = keyList();
-    const pinned = new Set(customers().filter((c) => c.pinned).map((c) => c.id));
-    return h`<div class="stats">${stat('Tổng số Key', all.length)}${stat('Đang hoạt động', n('active') + n('expiring'), 'var(--ok)')}${stat('Hết hạn', n('expired'), 'var(--wn)')}${stat('Đã khoá', n('revoked'), 'var(--bad)')}</div>
-    <div class="row">${chips([['', 'Tất cả', all.length], ['active', 'Hoạt động', n('active') + n('expiring')], ['expiring', 'Sắp hết hạn', n('expiring')], ['expired', 'Hết hạn', n('expired')], ['revoked', 'Đã khoá', n('revoked')]])}<span class="sp"></span>${can('keys', 'create') && btn('new', '', '+ Tạo License Key', 'pri')}</div>
-    <div class="row">${search('Tìm KEY, khách hàng hoặc mã CPU')}${sel('cust', 'Khách', [['', 'Tất cả'], ...customers().map((c) => [c.id, c.name])])}${sel('dev', 'Thiết bị', [['', 'Tất cả'], ['none', 'Chưa gắn'], ['full', 'Đã đủ máy']])}${sel('exp', 'Hết hạn', [['', 'Mọi lúc'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${btn('clear', '', 'Xoá lọc', 'bad')}</div>
-    <div class="row"><span class="mut">Hiển thị ${list.length} / ${all.length} KEY · Đã chọn ${S.sel.size}</span><span class="sp"></span>${btn('hide', '', S.hide ? 'Hiện mã KEY' : 'Ẩn mã KEY')}${can('keys', 'export') && btn('xkeys', '', 'Xuất Excel', 'ok')}${can('keys', 'lock') && btn('bulk', '', 'Khoá hàng loạt', '', !S.sel.size)}</div>
-    ${table([h`<th><input type="checkbox" data-act="all" aria-label="Chọn tất cả" ${list.length && list.every((k) => S.sel.has(k.id)) ? 'checked' : ''}></th>`, th('Mã KEY', 'keys.key'), th('Khách hàng', 'keys.cust'), th('Thời hạn', 'keys.exp'), th('Thiết bị', 'keys.dev'), th('Trạng thái', 'keys.state'), th('Thao tác')], list.map((k, i) => {
-      const dev = k.boundDevices || [], hs = health(k);
-      return h`<tr><td><input type="checkbox" data-act="pick" data-id="${k.id}" aria-label="Chọn" ${S.sel.has(k.id) ? 'checked' : ''}></td>
-      <td><b>${S.hide ? k.key.slice(0, 4) + '-••••-••••' : k.key}</b><div class="row"><span class="mut">#${i + 1}</span>${btn('copykey', k.id, 'Chép')}</div></td>
-      <td>${k.label || '—'}${pinned.has(custId(k.label || '')) && h`<div class="mut">★ Đã ghim</div>`}</td>
-      <td>${k.isLifetime ? 'Vĩnh viễn' : h`${dt(k.expiresAt)}<div class="mut">${left(k.expiresAt || 0)}</div>`}</td>
-      <td>${dev.length}/${k.maxDevices || 1} máy<div>${dev[0] && h`<span class="dev">${dev[0]}${dev.length > 1 ? ` +${dev.length - 1}` : ''}</span>`}</div>${k.lastUsedAt && h`<div class="mut">Gần nhất: ${dt(k.lastUsedAt)}</div>`}</td>
-      <td><span class="tag ${hs}">● ${STATE_TEXT[hs]}</span></td>
-      <td><div class="row" style="flex-wrap:nowrap">${can('keys', 'create') && btn('renew', k.id, '+ Gia hạn', 'pri', k.isLifetime)}${S.sup && ibtn('undo', k.id, 'undo', 'Hoàn tác lần gia hạn gần nhất (bấm nhầm)', '', !lastPay(k.key))}${can('templates') && ibtn('msg', k.id, 'msg', 'Chép tin nhắn gửi khách')}${can('keys', 'unbind') && ibtn('unbind', k.id, 'unbind', 'Gỡ máy khỏi KEY', '', !dev.length)}${can('keys', 'lock') && ibtn('lock', k.id, k.status === 'revoked' ? 'unlock' : 'lock', k.status === 'revoked' ? 'Mở khoá KEY' : 'Khoá KEY', k.status === 'revoked' ? 'ok' : 'warn')}${can('keys', 'delete') && ibtn('delkey', k.id, 'trash', 'Xoá KEY (chỉ khi chưa gắn máy, chưa có khoản thu)', 'bad', dev.length > 0 || paidFor(k.key))}</div></td></tr>`;
+    return h`${counted([['', 'Tất cả', all.length], ['active', 'Đang hoạt động', n('active') + n('expiring')], ['soon', 'Sắp hết hạn', all.filter(soon).length], ['expired', 'Hết hạn', n('expired')], ['revoked', 'Đã khoá', n('revoked')]])}
+    <div class="row filters">${search('Tìm KEY, SĐT, khách hàng hoặc mã CPU')}${sel('cust', 'Khách', [['', 'Tất cả'], ...customers().map((c) => [c.id, c.name])])}${sel('dev', 'Thiết bị', [['', 'Tất cả'], ['none', 'Chưa gắn'], ['full', 'Đã đủ máy']])}${sel('exp', 'Hết hạn', [['', 'Mọi lúc'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${btn('hide', '', S.hide ? 'Hiện mã' : 'Ẩn mã')}${can('keys', 'export') && btn('xkeys', '', 'Xuất Excel', 'ok')}</div>
+    ${S.sel.size > 0 && h`<div class="bulkbar" role="toolbar" aria-label="Thao tác hàng loạt"><span>Đã chọn ${S.sel.size} KEY</span>${can('keys', 'create') && btn('brenew', '', 'Gia hạn hàng loạt', 'pri')}${btn('bcopy', '', 'Sao chép')}${can('keys', 'lock') && btn('bulk', '', 'Tạm khóa')}${btn('bclear', '', '✕ Hủy')}</div>`}
+    ${smartTable('t-keys', [h`<th><input type="checkbox" data-act="all" aria-label="Chọn tất cả" ${list.length && list.every((k) => S.sel.has(k.id)) ? 'checked' : ''}></th>`, th('Mã KEY', 'keys.key'), th('Khách hàng', 'keys.cust'), th('Thời hạn còn lại', 'keys.exp'), th('Trạng thái', 'keys.state'), th('Thao tác')], list.map((k) => {
+      const hs = health(k), dev = k.boundDevices || [], on = S.sel.has(k.id);
+      return h`<tr class="${on ? 'picked' : ''}"><td class="c-pick"><input type="checkbox" data-act="pick" data-id="${k.id}" aria-label="Chọn ${k.key}" ${on ? 'checked' : ''}></td>
+      <td class="c-main"><b>${S.hide ? k.key.slice(0, 4) + '-••••-••••' : k.key}</b><div class="mut">${dev.length}/${k.maxDevices || 1} máy${dev[0] ? ' · ' + dev[0] : ''}</div></td>
+      <td class="c-cust">${k.label || '—'}<div class="mut">${contactOf(k.label)}</div></td>
+      <td class="c-exp">${k.isLifetime ? h`<span class="tag active">Vĩnh viễn</span>` : expiry(k.expiresAt || 0)}</td>
+      <td class="c-state"><span class="tag ${soon(k) ? 'expiring' : hs === 'expiring' ? 'active' : hs}">${soon(k) ? 'Sắp hết hạn' : hs === 'active' || hs === 'expiring' ? 'Đang hoạt động' : STATE_TEXT[hs]}</span></td>
+      <td class="c-act"><div class="row">${ibtn('copykey', k.id, 'copy', 'Sao chép KEY')}${can('keys', 'create') && btn('renew', k.id, 'Gia hạn', '', k.isLifetime)}${ibtn('kmenu', k.id, 'more3', 'Thao tác khác')}</div></td></tr>`;
     }))}`;
   },
   customers() {
-    const list = customers().filter((c) => match(c.name, c.code, c.contact, ...c.keys.map((k) => k.key)) && (!S.f.nk || (S.f.nk === '1' ? c.keys.length === 1 : c.keys.length > 1)));
-    return h`<div class="row">${search('Tìm tên, mã KH, liên hệ, mã KEY')}${sel('nk', 'Số KEY', [['', 'Tất cả'], ['1', '1 KEY'], ['2', 'Từ 2 KEY']])}${can('customers', 'edit') && btn('cust', '', '+ Thêm khách', 'pri')}${can('customers', 'export') && btn('xcust', '', 'Xuất Excel', 'ok')}</div>
-    ${table([th('Khách hàng', 'cust.name'), th('Liên hệ', 'cust.contact'), th('KEY', 'cust.keys'), th('Đã thu', can('revenue') && 'cust.paid'), th('Thao tác')], sorted('cust', list).map((c) => h`<tr><td>${c.pinned ? '★ ' : ''}<b>${c.name}</b><div class="mut">${c.code}</div></td><td>${c.contact || '—'}</td><td>${c.keys.length} KEY</td><td>${can('revenue') ? money(S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0)) : '—'}</td>
-    <td><div class="row">${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', 'pri', !c.keys.length)}${S.sup && btn('cundo', c.id, '↶ Hoàn cộng giờ', 'warn', !lastKey(c))}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ ghim' : 'Ghim')}`}</div></td></tr>`))}`;
+    const all = customers(), st = S.f.state || '';
+    const list = all.filter((c) => (!st || CUST_FILTER[st](c)) && match(c.name, c.code, c.contact, ...c.keys.map((k) => k.key)));
+    const onTrial = new Set(all.filter(CUST_FILTER.trial).map((c) => c.id));
+    return h`${counted([['', 'Tất cả', all.length], ...[['vip', 'Khách VIP'], ['new', 'Mới hôm nay'], ['trial', 'Đang dùng Trial'], ['idle', 'Ngừng hoạt động']].map(([v, t]) => [v, t, all.filter(CUST_FILTER[v]).length])])}
+    <div class="row filters">${search('Tìm tên, SĐT, mã KH, mã KEY')}</div>
+    ${smartTable('t-cust', [th('Khách hàng', 'cust.name'), th('Số KEY', 'cust.keys'), th('Tổng chi tiêu', can('revenue') && 'cust.paid'), th('Lần cuối mua', can('revenue') && 'cust.last'), th('Thao tác')], sorted('cust', list).map((c) => h`<tr class="${S.drawer === c.id ? 'picked' : ''}" data-row="${c.id}">
+      <td class="c-main"><div class="who3"><span class="face" style="--hue:${[...c.name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360}">${c.name.trim().split(/\s+/).pop().slice(0, 1).toUpperCase()}</span><div><b>${c.name}</b><div class="mut">${c.contact || c.code}</div>${c.pinned && h`<span class="tag vip">VIP</span>`}${onTrial.has(c.id) && h`<span class="tag expiring">Trial</span>`}</div></div></td>
+      <td class="c-keys">${c.keys.length} KEY</td>
+      <td class="c-paid">${can('revenue') ? money(paidBy(c)) : '—'}</td>
+      <td class="c-last">${can('revenue') ? ago(lastBuy(c)) : '—'}</td>
+      <td class="c-act"><div class="row">${can('keys', 'create') && btn('newfor', c.id, '+ Tạo KEY')}${ibtn('detail', c.id, 'eye', 'Xem chi tiết')}</div></td></tr>`))}`;
   },
   trials() {
-    const all = S.data.trials, n = (s) => all.filter((t) => trialState(t) === s).length;
-    const list = all.filter((t) => (!S.f.state || trialState(t) === S.f.state) && match(t.machineId || t.id, t.cpuLabel));
-    return h`<div class="stats">${stat('Tổng máy', all.length)}${stat('Đang dùng thử', n('active'), 'var(--ok)')}${stat('Đã hết giờ', n('expired'), 'var(--wn)')}${stat('Đã khoá', n('blocked'), 'var(--bad)')}</div>
-    ${chips([['', 'Tất cả', all.length], ['active', 'Đang dùng thử', n('active')], ['expired', 'Hết giờ', n('expired')], ['blocked', 'Đã khoá', n('blocked')]])}<div class="row">${search('Tìm theo mã máy hoặc cấu hình')}</div>
-    ${table([th('Máy', 'trials.machine'), th('Hạn', 'trials.exp'), th('Trạng thái', 'trials.state'), th('Thao tác')], sorted('trials', list).map((t) => h`<tr><td><b>${t.machineId || t.id}</b><div class="mut">${t.cpuLabel}</div>${t.lastSeenAt && h`<div class="mut">Gần nhất: ${dt(t.lastSeenAt)}</div>`}${t.exportCount != null && h`<div class="mut">Đã xuất: ${t.exportCount}/10 file</div>`}</td><td>${dt(t.expiresAt)}<div class="mut">${left(t.expiresAt || 0)}</div></td><td><span class="tag ${trialState(t)}">${STATE_TEXT[trialState(t)]}</span></td>
-    <td><div class="row">${can('trials', 'time') && h`${btn('ttime', t.id, 'Thời gian')}${btn('treset', t.id, `Reset ${product().trialHours}h`)}`}${can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Tạo KEY', 'pri')}${can('trials', 'lock') && btn('tblock', t.id, t.blocked ? 'Mở khoá' : 'Khoá máy', t.blocked ? 'ok' : 'warn')}${S.sup && btn('tdel', t.id, 'Xoá', 'bad')}</div></td></tr>`))}`;
+    const all = S.data.trials, st = S.f.state || '', lich = S.product === 'lich';
+    const list = sorted('trials', all.filter((t) => (!st || TRIAL_FILTER[st](t)) && match(t.machineId || t.id, t.cpuLabel)));
+    const picked = list.filter((t) => S.sel.has(t.id));
+    return h`${counted([['', 'Tất cả', all.length], ...[['active', 'Đang dùng thử'], ['expired', 'Hết giờ'], ['done', 'Đã chuyển đổi'], ['blocked', 'Đã khoá']].map(([v, t]) => [v, t, all.filter(TRIAL_FILTER[v]).length])])}
+    <div class="banner">ⓘ Quy định dùng thử: Anti AI Photo: 1 giờ • Auto Lịch: 3 giờ (tối đa 10 file xuất)</div>
+    <div class="row filters">${search('Tìm theo mã máy hoặc cấu hình')}</div>
+    ${picked.length > 0 && can('trials', 'lock') && h`<div class="bulkbar" role="toolbar" aria-label="Thao tác hàng loạt"><span>Đã chọn ${picked.length} máy</span>${btn('tbulk', '', 'Khoá máy')}${btn('bclear', '', '✕ Hủy')}</div>`}
+    ${smartTable('t-trials', [h`<th><input type="checkbox" data-act="tall" aria-label="Chọn tất cả" ${list.length && picked.length === list.length ? 'checked' : ''}></th>`, th('Mã máy (CPU ID)', 'trials.machine'), th('Sản phẩm'), th('Thời gian còn lại', 'trials.exp'), th('Số file đã xuất'), th('Thao tác')], list.map((t) => {
+      const id = t.machineId || t.id, done = converted(t), used = t.exportCount || 0, on = S.sel.has(t.id);
+      return h`<tr class="${on ? 'picked' : ''}"><td class="c-pick"><input type="checkbox" data-act="pick" data-id="${t.id}" aria-label="Chọn ${id}" ${on ? 'checked' : ''}></td>
+      <td class="c-main"><div class="who3">${ic('chip')}<div><b>${id}</b><div class="mut">${t.cpuLabel}${t.lastSeenAt ? ' · ' + ago(t.lastSeenAt) : ''}</div></div></div></td>
+      <td class="c-prod"><span class="tag ${lich ? 'p-lich' : 'p-photo'}">${product().name}</span></td>
+      <td class="c-exp">${done ? h`<span class="tag active">Đã chuyển đổi</span>` : t.blocked ? h`<span class="tag blocked">Đã khoá</span>` : (t.expiresAt || 0) <= Date.now() ? h`<span class="tag expired" title="${dt(t.expiresAt)}">Hết giờ</span>` : expiry(t.expiresAt)}</td>
+      <td class="c-files">${done ? h`<span class="mut">Đã lên KEY</span>` : lich ? h`<span>${used}/10 file${used >= 10 ? ' (Hết lượt)' : ''}</span><progress class="${used >= 10 ? 'full' : ''}" max="10" value="${Math.min(10, used)}" aria-label="Số file đã xuất"></progress>` : h`<span class="mut">Không giới hạn</span>`}</td>
+      <td class="c-act"><div class="row">${done ? btn('seekey', id, 'Xem KEY') : can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Nâng cấp KEY', 'pri')}${can('trials', 'lock') && ibtn('tblock', t.id, t.blocked ? 'unlock' : 'lock', t.blocked ? 'Mở khoá máy' : 'Khoá máy')}${ibtn('tmenu', t.id, 'more3', 'Thao tác khác')}</div></td></tr>`;
+    }))}`;
   },
   revenue() {
     const mine = S.data.payments.filter((p) => S.sup || p.by === S.user.uid);
@@ -418,10 +547,14 @@ const VIEW = {
     return h`<div class="row">${sel('month', 'Tháng', [['', 'Tất cả'], ...months.map((m) => [m, m])])}</div>${table([th('Hạng', 'sales.rank'), th('Người thu', 'sales.by'), th('Số khoản', 'sales.n'), th('Số giờ đã bán', 'sales.hours'), th('Doanh số', 'sales.amount'), th('')], sorted('sales', Object.entries(by).sort((a, b) => b[1].a - a[1].a).map(([email, r], i) => ({ ...r, email, rank: i + 1 }))).map((r) => h`<tr><td><b>${r.rank}</b></td><td>${uname(r.email)}</td><td>${r.n}</td><td>${r.h}</td><td><b>${money(r.a)}</b></td><td>${btn('who', r.email, 'Chi tiết')}</td></tr>`))}`;
   },
   pricing() {
-    return h`<div class="row"><span class="mut">Giá mới chỉ áp dụng cho giao dịch từ lúc lưu.</span><span class="sp"></span>${can('pricing', 'add') && btn('plan', '', '+ Thêm gói', 'pri')}</div>
-    ${can('pricing', 'edit') && (() => { const l = sortedPlans(), i = l.findIndex((p) => p.id === S.pickPlan); return h`<div class="row">${btn('up', S.pickPlan || '', '↑ Lên', '', i <= 0)}${btn('down', S.pickPlan || '', '↓ Xuống', '', i < 0 || i === l.length - 1)}${btn('autosort', '', 'Tự sắp xếp theo thời hạn')}<span class="mut">${i < 0 ? 'Chọn một gói ở cột Thứ tự rồi bấm ↑ ↓.' : `Đang chọn: ${l[i].name}`}</span></div>`; })()}
-    ${table([th('Thứ tự', 'plans.order'), th('Gói', 'plans.name'), th('Thời hạn', 'plans.hours'), th('Giá bán', 'plans.price'), th('Thao tác')], sorted('plans', sortedPlans().map((p, i) => ({ ...p, pos: i + 1 }))).map((p) => h`<tr><td><label class="row" style="flex-wrap:nowrap;cursor:pointer">${can('pricing', 'edit') && h`<input type="radio" name="pickplan" data-act="pickplan" data-id="${p.id}" aria-label="Chọn ${p.name}" ${S.pickPlan === p.id ? 'checked' : ''}>`}<b>${p.pos}</b></label></td><td>${p.name}</td><td>${p.hours ? durText(p.hours) : 'Vĩnh viễn'}</td><td><b>${money(p.price)}</b>${oddPrice(p) && h`<div class="tag expiring" style="white-space:normal">Rẻ hơn gói ngắn hơn, kiểm tra lại</div>`}</td><td><div class="row">${can('pricing', 'edit') && btn('plan', p.id, 'Sửa')}${can('pricing', 'delete') && btn('delplan', p.id, 'Xoá', 'bad')}</div></td></tr>`), 'Chưa có gói giá — bấm "Thêm gói"')}
-    ${S.sup && h`<h2>Lịch sử giá</h2>${table([th('Thời gian', 'prices.at'), th('Gói', 'prices.name'), th('Giá cũ', 'prices.from'), th('Giá mới', 'prices.to'), th('Người sửa', 'prices.by')], sorted('prices', [...S.data.priceHistory].sort((a, b) => b.at - a.at)).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.name}</td><td>${money(p.from)}</td><td>${money(p.to)}</td><td>${p.by}</td></tr>`))}`}`;
+    const list = sortedPlans(), edit = can('pricing', 'edit');
+    return h`<div class="row"><span class="mut">Giá mới chỉ áp dụng cho giao dịch từ lúc lưu.${edit ? ' Kéo thẻ (hoặc bấm ↑ ↓) để đổi thứ tự.' : ''}</span><span class="sp"></span>${edit && btn('autosort', '', 'Tự sắp xếp theo thời hạn')}${can('pricing', 'add') && btn('plan', '', '+ Thêm gói', 'pri')}</div>
+    ${list.length ? h`<div class="plans">${list.map((p, i) => h`<div class="card plan ${p.active === false ? 'off' : ''}" data-plan="${p.id}" draggable="${edit ? 'true' : 'false'}">
+      <div class="row">${edit && h`<span class="grip" aria-hidden="true">⠿</span>`}<b>${p.name}</b><span class="sp"></span><span class="mut">${p.hours ? durText(p.hours) : 'Vĩnh viễn'}</span></div>
+      <div class="price">${money(p.price)}</div><div class="mut">${p.hours ? money(Math.round(p.price / p.hours)) + '/giờ' : 'Trả một lần'}</div>
+      ${oddPrice(p) && h`<div class="tag expiring" style="white-space:normal">Rẻ hơn gói ngắn hơn, kiểm tra lại</div>`}
+      <div class="row">${edit ? h`<button type="button" role="switch" aria-checked="${p.active !== false}" class="switch" data-act="ptoggle" data-id="${p.id}" aria-label="Bật tắt ${p.name}"></button>` : ''}<span class="mut">${p.active === false ? 'Đang tắt' : 'Đang bật'}</span><span class="sp"></span>${edit && h`${btn('up', p.id, '↑', 'sq', i === 0)}${btn('down', p.id, '↓', 'sq', i === list.length - 1)}${btn('plan', p.id, 'Sửa')}`}${can('pricing', 'delete') && ibtn('delplan', p.id, 'trash', 'Xoá gói', 'bad')}</div></div>`)}</div>` : h`<div class="card mut">Chưa có gói giá — bấm "Thêm gói"</div>`}
+    ${S.sup && h`<h2>Lịch sử thay đổi giá</h2>${table([th('Thời gian', 'prices.at'), th('Gói', 'prices.name'), th('Giá cũ', 'prices.from'), th('Giá mới', 'prices.to'), th('Người sửa', 'prices.by')], sorted('prices', [...S.data.priceHistory].sort((a, b) => b.at - a.at)).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.name}</td><td>${money(p.from)}</td><td>${money(p.to)}</td><td>${p.by}</td></tr>`))}`}`;
   },
   perms() {
     const m = S.data.admins.find((a) => a.id === S.member);
@@ -434,8 +567,9 @@ const VIEW = {
     }
     return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${uname(r.email)}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
     ${invites().map((e) => h`<div class="card row"><b>Đang chờ</b><span>${e}</span><span class="mut">Đã gửi link đặt mật khẩu — nhân viên đăng nhập 1 lần là tự được cấp quyền</span><span class="sp"></span>${btn('resendinvite', e, 'Gửi lại link')}${btn('cancelinvite', e, 'Huỷ mời', 'bad')}</div>`)}
+    ${chips([['', 'Tất cả', S.data.admins.length], ...['full', 'sales', 'support', 'view'].map((id) => [id, PRESET_LABEL[id], S.data.admins.filter((a) => staffPreset(a) === id).length])])}
     <div class="row"><span class="mut">Super Admin cố định: ${SUPERS.join(', ')}</span><span class="sp"></span>${btn('staffuser', '', '+ Tạo tên đăng nhập', 'pri')}${btn('staff', '', '+ Thêm bằng email')}</div>
-    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Trạng thái'), th('Thao tác')], sorted('admins', S.data.admins).map((a) => h`<tr><td>${uname(a.email) || a.id} ${accKind(a)}</td><td>${isSuperRow(a) ? 'Super Admin' : h`Admin phụ<div class="mut">${presetOf(a.perms || DEFAULT_PERMS)?.[1] || 'Tuỳ chỉnh'}</div>`}</td><td>${staffTag(a)}</td><td>${!isSuperRow(a) && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('staffpass', a.id, 'Đổi MK')}${!isUserAcc(a.email) && btn('sendreset', a.id, 'Gửi link MK')}${btn('lockstaff', a.id, a.disabled ? 'Mở khoá' : 'Khoá', a.disabled ? '' : 'bad')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
+    ${table([th('Tài khoản', 'admins.email'), th('Vai trò', 'admins.role'), th('Trạng thái'), th('Thao tác')], sorted('admins', S.data.admins.filter((a) => !S.f.state || staffPreset(a) === S.f.state)).map((a) => h`<tr><td>${uname(a.email) || a.id} ${accKind(a)}</td><td>${isSuperRow(a) ? 'Super Admin' : h`Admin phụ<div class="mut">${presetOf(a.perms || DEFAULT_PERMS)?.[1] || 'Tuỳ chỉnh'}</div>`}</td><td>${staffTag(a)}</td><td>${!isSuperRow(a) && h`<div class="row">${btn('member', a.id, 'Phân quyền', 'pri')}${btn('staffpass', a.id, 'Đổi MK')}${!isUserAcc(a.email) && btn('sendreset', a.id, 'Gửi link MK')}${btn('lockstaff', a.id, a.disabled ? 'Mở khoá' : 'Khoá', a.disabled ? '' : 'bad')}${btn('revoke', a.id, 'Thu hồi', 'bad')}</div>`}</td></tr>`))}`;
   },
   templates() {
     const text = S.data.settings.find((s) => s.id === 'template')?.text || TPL;
@@ -445,7 +579,9 @@ const VIEW = {
   },
   logs() {
     const since = S.f.days ? Date.now() - Number(S.f.days) * DAY : 0;
-    return h`<div class="row">${search('Tìm hành động, tài khoản')}${sel('days', 'Thời gian', [['', 'Tất cả'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${sel('lacc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(S.data.auditLog.map((l) => l.by))].map((e) => [e, e])])}</div>${table([th('Thời gian', 'logs.at'), th('Hoạt động', 'logs.action'), th('Tài khoản', 'logs.by')], sorted('logs', S.data.auditLog.filter((l) => l.at >= since && (!S.f.lacc || l.by === S.f.lacc) && match(l.action, l.by)).sort((a, b) => b.at - a.at)).slice(0, 200).map((l) => h`<tr><td>${dt(l.at)}</td><td>${l.action}</td><td>${uname(l.by)}</td></tr>`))}`;
+    const list = S.data.auditLog.filter((l) => l.at >= since && (!S.f.lacc || l.by === S.f.lacc) && match(l.action, l.by)).sort((a, b) => b.at - a.at).slice(0, 200);
+    return h`<div class="row">${search('Tìm hành động, tài khoản')}${sel('days', 'Thời gian', [['', 'Tất cả'], ['1', '24 giờ'], ['7', '7 ngày'], ['30', '30 ngày']])}${sel('lacc', 'Tài khoản', [['', 'Tất cả'], ...[...new Set(S.data.auditLog.map((l) => l.by))].map((e) => [e, e])])}</div>
+    <ol class="card timeline">${list.length ? list.map((l) => h`<li><b>${l.action}</b><div class="mut">${dt(l.at)} · ${uname(l.by)}</div></li>`) : h`<li class="mut">${filtered() ? h`Không có kết quả. ${btn('clear', '', 'Xóa bộ lọc')}` : 'Chưa có dữ liệu'}</li>`}</ol>`;
   },
 };
 
@@ -459,21 +595,93 @@ function loginView() {
   </form><p class="mut lfoot">© ${new Date().getFullYear()} Anti AI Photo</p></div>`;
 }
 
+const productSwitch = () => Object.entries(PRODUCTS).map(([id, p]) => h`<button type="button" class="btn chip ${S.product === id ? 'on' : ''}" data-act="product" data-id="${id}" aria-pressed="${S.product === id}">${p.name}</button>`);
+function headAction() {
+  if (S.page === 'keys' && can('keys', 'create')) return btn('new', '', '+ Tạo KEY mới', 'pri');
+  if (S.page === 'customers') return h`${can('customers', 'export') && btn('xcust', '', 'Xuất Excel', 'ok')}${can('customers', 'edit') && btn('cust', '', '+ Thêm khách', 'pri')}`;
+  return '';
+}
+function tools() {
+  const alerts = S.data.licenses.filter(soon).length + S.data.accessRequests.length, me = uname(S.user.email);
+  return h`<header class="topbar"><img class="mlogo" src="./logo.svg" alt="" width="30" height="30"><div class="seg">${productSwitch()}</div><button type="button" class="btn finder" data-act="palette">${ic('search')}<span>Tìm kiếm nhanh</span><kbd>Ctrl+K</kbd></button><button type="button" class="btn sq bell" data-act="bell" aria-label="Thông báo: ${alerts}">${ic('bell')}${alerts > 0 && h`<i>${alerts}</i>`}</button><button type="button" class="who2" data-act="account" aria-label="Tài khoản"><span class="avatar">${me.slice(0, 1).toUpperCase()}</span><span class="name">${me.split('@')[0]}</span></button></header>`;
+}
+const skeleton = () => h`<div class="kpis">${[1, 2, 3, 4].map(() => h`<div class="card skeleton" style="height:96px"></div>`)}</div><div class="card skeleton" style="height:320px" role="status" aria-label="Đang tải dữ liệu"></div>`;
+function tabbar() {
+  const items = [['dash', 'Tổng quan'], ['keys', 'Quản lý KEY'], ['customers', 'Khách hàng'], ['trials', 'Dùng thử']].filter(([id]) => allowed(id));
+  return h`<nav class="tabbar">${items.map(([id, t]) => h`<button type="button" class="${S.page === id ? 'on' : ''}" data-act="page" data-id="${id}">${ic(id)}<span>${t}</span></button>`)}<button type="button" data-act="more">${ic('more')}<span>Thêm</span></button></nav>`;
+}
+function renderDrawer() {
+  const c = S.admin && S.drawer && customers().find((x) => x.id === S.drawer), box = $('#drawer');
+  document.body.classList.toggle('drawer-open', Boolean(c));
+  if (!c) { box.innerHTML = ''; return; }
+  if (box.dataset.id === c.id && box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
+  box.dataset.id = c.id;
+  const live = c.keys.filter((k) => ['active', 'expiring'].includes(health(k)));
+  const pays = S.data.payments.filter((p) => custId(p.customer || '') === c.id && (S.sup || p.by === S.user.uid)).sort((a, b) => b.at - a.at);
+  box.innerHTML = h`<aside class="drawer" role="dialog" aria-label="Chi tiết khách hàng"><div class="row"><h2>${c.pinned ? '★ ' : ''}${c.name}</h2><span class="sp"></span>${btn('dclose', '', 'Đóng')}</div><div class="mut">${c.code} · ${c.contact || 'Chưa có liên hệ'}</div>
+    ${can('revenue') && h`<div>Tổng chi tiêu<div class="price">${money(paidBy(c))}</div></div>`}
+    <h2>KEY đang hoạt động</h2><ul class="lines">${live.map((k) => h`<li><span>${k.key}</span>${k.isLifetime ? h`<span class="tag active">Vĩnh viễn</span>` : expiry(k.expiresAt || 0)}</li>`)}${!live.length && h`<li class="mut">Không có</li>`}</ul>
+    ${can('revenue') && h`<h2>Lịch sử mua hàng</h2><ul class="lines">${pays.slice(0, 20).map((p) => h`<li><span>${dt(p.at)}<div class="mut">${p.key}${p.refunded ? ' · đã hoàn' : ''}</div></span><b>${money(p.amount)}</b></li>`)}${!pays.length && h`<li class="mut">Chưa có</li>`}</ul>`}
+    ${can('customers', 'edit') && h`<form data-form="note"><h2>Ghi chú nhanh</h2><textarea name="note" maxlength="500" rows="3">${c.note}</textarea><button class="btn pri">Lưu ghi chú</button></form>`}
+    <div class="row">${can('keys', 'create') && btn('newfor', c.id, '+ Tạo KEY', 'pri')}${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', '', !c.keys.length)}${S.sup && btn('cundo', c.id, '↶ Hoàn cộng giờ', 'warn', !lastKey(c))}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ VIP' : 'Đặt VIP')}`}</div></aside>`.s;
+}
+
+/* ---------- command palette ---------- */
+function commands() {
+  const go = (page, q = '') => () => { ACT.page(page); S.q = q; render(); };
+  return [
+    can('keys', 'create') && { label: 'Tạo KEY mới', hint: 'N', run: () => createDialog() },
+    { label: `Chuyển sang ${PRODUCTS[S.product === 'lich' ? 'photo' : 'lich'].name}`, run: () => ACT.product(S.product === 'lich' ? 'photo' : 'lich') },
+    { label: 'Đổi giao diện Sáng / Tối', run: () => ACT.theme() },
+    S.sup && { label: 'Mở Nhật ký hệ thống (Audit Log)', run: go('logs') },
+    ...PAGES.filter((p) => allowed(p[0])).map((p) => ({ label: p[1], hint: 'Trang', run: go(p[0]) })),
+    ...(can('keys') ? S.data.licenses.map((k) => ({ label: `${k.key} • ${k.label || '—'}`, hint: 'KEY', find: (k.boundDevices || []).join(' '), run: go('keys', k.key) })) : []),
+    ...(can('customers') ? customers().map((c) => ({ label: c.name, hint: c.contact || 'Khách hàng', find: c.code, run: () => { ACT.page('customers'); ACT.detail(c.id); } })) : []),
+  ].filter(Boolean);
+}
+function openPalette() {
+  if (!S.admin || $('.cmd-backdrop') || S.dlg) return;
+  const all = commands(), box = document.createElement('div');
+  box.className = 'cmd-backdrop';
+  box.innerHTML = '<div class="cmd-box" role="dialog" aria-label="Tìm nhanh"><input class="cmd-input" placeholder="Tìm KEY, khách hàng, lệnh nhanh…" aria-label="Tìm nhanh"><div class="cmd-list"></div></div>';
+  const input = box.querySelector('input'), list = box.querySelector('.cmd-list');
+  let at = 0, shownItems = [];
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    shownItems = all.filter((c) => `${c.label} ${c.hint || ''} ${c.find || ''}`.toLowerCase().includes(q)).slice(0, 12);
+    at = Math.max(0, Math.min(at, shownItems.length - 1));
+    list.innerHTML = shownItems.length ? h`${shownItems.map((c, i) => h`<div class="cmd-item ${i === at ? 'active' : ''}" data-i="${i}"><span>${c.label}</span><small>${c.hint}</small></div>`)}`.s : '<div class="cmd-item mut">Không tìm thấy</div>';
+  };
+  const pick = (i) => { const c = shownItems[i]; box.remove(); c?.run(); };
+  input.oninput = () => { at = 0; draw(); };
+  input.onkeydown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + shownItems.length) % (shownItems.length || 1); draw(); }
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); pick(at); }
+  };
+  box.onclick = (e) => { const item = e.target.closest('[data-i]'); if (item) pick(Number(item.dataset.i)); else if (e.target === box) box.remove(); };
+  document.body.append(box);
+  draw();
+  input.focus();
+}
+
 function render() {
   if (!S.ready) { $('#app').innerHTML = '<p style="padding:24px">Đang tải…</p>'; return; }
-  if (!S.admin) { $('#app').innerHTML = loginView().s; $('#modal').innerHTML = ''; shown = null; return; }
+  if (!S.admin) { $('#app').innerHTML = loginView().s; $('#modal').innerHTML = ''; $('#drawer').innerHTML = ''; shown = null; return; }
   if (!allowed(S.page)) S.page = PAGES.find((p) => allowed(p[0]))?.[0] || 'keys';
   const focus = document.activeElement?.id, pos = document.activeElement?.selectionStart;
+  document.body.dataset.page = S.page;
+  document.body.classList.toggle('drawer-open', Boolean(S.drawer));
   const count = { keys: S.data.licenses.length, trials: S.data.trials.length, perms: S.data.accessRequests.length || '' };
   let group = '';
   const menu = PAGES.map(([id, label, , g]) => { if (g) group = g; if (!allowed(id)) return ''; const head = group; group = ''; return h`${head && h`<div class="group">${head}</div>`}<button class="menu ${S.page === id ? 'on' : ''}" data-act="page" data-id="${id}">${ic(id)}<span>${label}</span>${count[id] !== undefined && count[id] !== '' && h`<i>${count[id]}</i>`}</button>`; });
   $('#app').innerHTML = h`<div class="shell"><aside><div class="brand"><img class="logo" src="./logo.svg" alt="" width="40" height="40"><div><b>${product().name}</b><small>ADMIN</small></div></div>${menu}
-  <div class="foot"><button class="btn" data-act="theme">Sáng / Tối</button><div>${['#2563eb', '#0d8a72', '#7c4fd6'].map((c) => h`<button class="dot" style="background:${c}" data-act="accent" data-id="${c}" aria-label="Đổi màu nút"></button>`)}</div><div class="who">${uname(S.user.email)}</div></div></aside>
-  <main><div class="row"><div><h1>${PAGES.find((p) => p[0] === S.page)[2]}</h1><div class="mut">Cập nhật lúc ${dt(S.at)}</div></div><span class="sp"></span>${S.sup && btn('backup', '', 'Sao lưu JSON', 'top blue')}${btn('refresh', '', 'Làm mới', 'top teal')}${btn('pass', '', 'Đổi mật khẩu', 'top violet')}${btn('out', '', 'Thoát', 'top rose')}</div>
-  <div class="row">${Object.entries(PRODUCTS).map(([id, p]) => h`<button type="button" class="btn chip ${S.product === id ? 'on' : ''}" data-act="product" data-id="${id}" aria-pressed="${S.product === id}">${p.name}</button>`)}</div>
+  <div class="foot"><button class="btn" data-act="theme">Sáng / Tối</button><div>${ACCENTS.slice(0, 3).map((c) => h`<button class="dot" style="background:${c}" data-act="accent" data-id="${c}" aria-label="Đổi màu nút"></button>`)}</div><div class="who">${uname(S.user.email)}</div></div></aside>
+  <main>${S.page !== 'revenue' && tools()}<div class="row head"><div><h1>${PAGES.find((p) => p[0] === S.page)[2]}</h1><div class="mut"><span class="livedot"></span>Tự động cập nhật · ${dt(S.at)}</div></div><span class="sp"></span>${S.page === 'revenue' ? h`${S.sup && btn('backup', '', 'Sao lưu JSON', 'top blue')}${btn('pass', '', 'Đổi mật khẩu', 'top violet')}${btn('out', '', 'Thoát', 'top rose')}` : headAction()}</div>
+  ${S.page === 'revenue' && h`<div class="row">${productSwitch()}</div>`}
   ${S.err && h`<div class="card tag expired" style="white-space:normal">${S.err}</div>`}
   ${S.missing.length > 0 && h`<div class="card tag expiring" style="white-space:normal">Chưa đọc được: ${S.missing.join(', ')}. Cần thêm Firestore Rules trong file firestore-additions.rules.</div>`}
-  ${VIEW[S.page]()}</main></div>`.s;
+  ${S.at ? VIEW[S.page]() : skeleton()}</main>${tabbar()}</div>`.s;
+  renderDrawer();
   if (focus === 'q') { const q = $('#q'); q?.focus(); q?.setSelectionRange(pos, pos); }
   renderDialog();
 }
@@ -496,12 +704,13 @@ const confirmDlg = (title, text, ok, fn, cls = 'bad', reason = false) => open({ 
 function timeFields(start = 720) {
   if (!timed().length) return h`<p class="tag expiring" style="white-space:normal">Chưa có bảng giá nên chưa tính được tiền. ${S.sup ? 'Hãy thêm gói giá ở mục Bảng giá.' : 'Hãy báo Super Admin thêm gói giá.'}</p>`;
   // nút chọn nhanh lấy từ mục Bảng giá, đúng thứ tự đã sắp
-  return h`<div class="row">${sortedPlans().filter((p) => p.price > 0).map((p) => h`<button type="button" class="btn" data-act="dur" data-id="${p.hours ? p.id : 'life'}">${p.name}</button>`)}</div>
+  return h`<div class="row">${sortedPlans().filter((p) => p.active !== false && p.price > 0).map((p) => h`<button type="button" class="btn" data-act="dur" data-id="${p.hours ? p.id : 'life'}">${p.name}</button>`)}</div>
+  <div class="row">${[[1, '+1h'], [6, '+6h'], [24, '+24h'], [168, '+7 ngày'], [720, '+30 ngày']].map(([n, t]) => h`<button type="button" class="btn chip" data-act="quick" data-id="${n}">${t}</button>`)}${lifePlan() && h`<button type="button" class="btn chip" data-act="dur" data-id="life">Vĩnh viễn</button>`}</div>
   <input type="hidden" name="pack" value="">
   <input type="hidden" name="life" value="">
   <div><span class="mut">Số giờ</span><div class="row" style="flex-wrap:nowrap"><button type="button" class="btn sq" data-act="step" data-id="-1">−</button><input name="hours" aria-label="Số giờ" inputmode="numeric" value="${start}" style="flex:1;text-align:center"><button type="button" class="btn sq" data-act="step" data-id="1">+</button></div></div>
   ${field('Số tiền (đ) — nhập tiền thì tự ra số giờ', 'amount', num(priceFor(start)), 'inputmode="numeric" style="font-size:20px;font-weight:700;color:var(--ac)"')}
-  <p class="mut" data-sum aria-live="polite"></p>`;
+  <p class="guard" data-guard hidden></p><div class="preview"><p data-sum aria-live="polite"></p></div>`;
 }
 // keep the other box, the new expiry and the summary up to date
 function sync(f, from) {
@@ -519,8 +728,12 @@ function sync(f, from) {
   const cost = pack ? pack.price : priceFor(hours);
   const spare = !life && amount > cost ? ` · dư ${money(amount - cost)} so với bảng giá` : '';
   const parts = life ? '' : pack ? pack.name : hours ? combo(hours) : '';
+  const standard = life ? lifePlan()?.price || 0 : priceFor(hours), guard = f.querySelector('[data-guard]');
+  const gap = standard && amount ? (amount - standard) / standard : 0;
+  if (guard) { guard.hidden = Math.abs(gap) <= 0.2; guard.textContent = `⚠ Đơn giá ${gap > 0 ? 'cao hơn' : 'thấp hơn'} giá chuẩn ${Math.round(Math.abs(gap) * 100)}% (chuẩn ${money(standard)}).`; }
+  const rate = !life && hours ? ` · ${money(Math.round(amount / hours))}/giờ` : '';
   const out = f.querySelector('[data-sum]');
-  if (out) out.textContent = !life && !hours ? `Số tiền chưa đủ mua 1 giờ (${money(priceFor(1))}).` : `${life ? 'Vĩnh viễn' : durText(hours)}${parts ? ` (${parts})` : ''} · ${money(amount)}${qty > 1 ? ` mỗi key, tổng ${money(amount * qty)}` : ''}${spare} · Hạn mới: ${until} · Người thu: ${S.user.email}`;
+  if (out) out.textContent = !life && !hours ? `Số tiền chưa đủ mua 1 giờ (${money(priceFor(1))}).` : `${life ? 'Vĩnh viễn' : durText(hours)}${parts ? ` (${parts})` : ''} · ${money(amount)}${qty > 1 ? ` mỗi key, tổng ${money(amount * qty)}` : ''}${spare}${rate} · Hạn mới: ${until} · Người thu: ${S.user.email}`;
 }
 function readTime(v) {
   if (!S.data.plans.length) throw new Error('Chưa có bảng giá.');
@@ -532,14 +745,26 @@ function readTime(v) {
   return { lifetime, hours, amount };
 }
 const saveError = (e) => (e?.code === 'permission-denied' ? new Error('Firestore từ chối. Chưa lưu KEY và khoản thu — kiểm tra đã Publish Rules mới.') : e);
-function createDialog(machine = '') {
+// Takes back a create/renew just made, unless the key has been changed since.
+function quickUndo(steps) {
+  return () => run(async () => {
+    const ops = [];
+    for (const { id, expiresAt, patch, pay } of steps) {
+      const now = await store.get('licenses', id);
+      if (!now || (now.expiresAt ?? null) !== expiresAt) throw new Error(`KEY ${id} đã thay đổi, không hoàn tác tự động.`);
+      ops.push(['update', 'licenses', id, { ...patch, updatedAt: NOW }], ['update', 'payments', pay, { refunded: true }]);
+    }
+    await store.batch(ops);
+  }, 'Đã hoàn tác');
+}
+function createDialog(machine = '', name = '') {
   open({ title: 'Tạo License Key mới', ok: 'Tạo key', body: h`<b>1. Mã máy (bắt buộc)</b>${field('Mã CPU máy *', 'machine', machine, 'required placeholder="VD: CPU-XXXX-XXXX"')}
-    <b>2. Thông tin khách (không bắt buộc)</b>${field('Tên khách hàng', 'label', '', 'maxlength="120" list="cl"')}<datalist id="cl">${customers().map((c) => h`<option value="${c.name}"></option>`)}</datalist>
+    <b>2. Thông tin khách (không bắt buộc)</b>${field('Tên khách hàng', 'label', name, 'maxlength="120" list="cl"')}<datalist id="cl">${customers().map((c) => h`<option value="${c.name}"></option>`)}</datalist>
     <div class="row">${field('Số điện thoại', 'phone', '', 'maxlength="30" inputmode="tel"')}${field('Email', 'email', '', 'type="email" maxlength="120"')}</div>
     <b>3. Dùng trong bao lâu?</b>${timeFields()}
     <b>4. Mấy máy, mấy key?</b><div class="row">${field('Mỗi key dùng trên mấy máy', 'max', 1, 'type="number" min="1" max="20"')}${field('Cần tạo mấy key', 'qty', 1, 'type="number" min="1" max="20"')}</div>${field('Tự đặt mã key (không bắt buộc)', 'custom')}
     <p class="mut">Không nhập tên: hệ thống tự đặt noname_1, noname_2… và cấp mã KH.</p>`,
-  submit: (v) => { let summary = ''; return run(async () => {
+  submit: (v) => { let summary = ''; const steps = []; return run(async () => {
     const t = readTime(v), custom = norm(v.custom), bound = v.machine.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (!/^[A-Z0-9_-]{8,64}$/.test(bound)) throw new Error('Mã CPU không hợp lệ (8–64 ký tự A-Z, 0-9, -, _).');
     if (custom && !/^[A-Z0-9_-]{6,40}$/.test(custom)) throw new Error('Mã key tuỳ chỉnh không hợp lệ (6–40 ký tự A-Z, 0-9, -, _).');
@@ -552,29 +777,43 @@ function createDialog(machine = '') {
       const key = custom || `${product().prefix}-${part()}-${part()}-${part()}`;
       if (await store.get('licenses', key)) throw new Error(`Key "${key}" đã tồn tại.`);
       ops.push(['set', 'licenses', key, { key, label, status: 'active', isLifetime: t.lifetime, expiresAt: t.lifetime ? null : TS(Date.now() + t.hours * HOUR), durationDays: Math.floor(t.hours / 24), maxDevices: Math.min(20, Math.max(1, digits(v.max) || 1)), boundDevices: [bound], activatedAt: null, lastUsedAt: null, createdBy: S.user.uid, createdAt: NOW, updatedAt: NOW }]);
-      ops.push(payOp({ key, customer: label, hours: t.hours, lifetime: t.lifetime, amount: t.amount }));
+      const pay = payOp({ key, customer: label, hours: t.hours, lifetime: t.lifetime, amount: t.amount });
+      ops.push(pay);
+      steps.push({ id: key, expiresAt: t.lifetime ? null : ops[ops.length - 2][3].expiresAt.__ts, patch: { status: 'revoked' }, pay: pay[2] });
       made.push(key);
     }
     await store.batch(ops).catch((e) => { throw saveError(e); });
     const contact = [v.phone.trim(), v.email.trim()].filter(Boolean).join(' · ');
-    if (contact) await store.set('customers', custId(label), { name: label, contact: contact.slice(0, 200), pinned: false }).catch(() => toast('Đã tạo key, nhưng chưa lưu được liên hệ khách.'));
+    if (contact) await saveCust(label, { contact: contact.slice(0, 200) }).catch(() => toast('Đã tạo key, nhưng chưa lưu được liên hệ khách.'));
     summary = `Đã tạo ${made.length} key cho ${label} · ${durText(t.hours, t.lifetime)} · ${money(t.amount * made.length)}`;
     setTimeout(() => open({ title: `Đã tạo ${made.length} key`, body: h`<pre>${made.join('\n')}</pre><p>${summary}</p>` }), 0);
-  }, () => summary); } });
+  }, () => summary, () => S.sup && quickUndo(steps)); } });
 }
 function renewDialog(keys) {
   const usable = keys.filter((k) => !k.isLifetime);
   if (!usable.length) return toast('Các KEY này đã là Vĩnh viễn.');
-  open({ title: 'Cộng giờ cho khách', ok: 'Cộng giờ', body: h`<label>KEY<select name="key">${usable.map((k) => h`<option value="${k.id}">${k.key} · ${left(k.expiresAt || 0)} (${dt(k.expiresAt)})</option>`)}</select></label>${timeFields(1)}`,
-  submit: (v) => { let summary = ''; return run(async () => {
-    const k = await store.get('licenses', v.key), t = readTime(v);
-    if (!k) throw new Error('Không tìm thấy KEY.');
-    if (k.isLifetime) throw new Error('KEY đã là Vĩnh viễn.');
-    const patch = t.lifetime ? { isLifetime: true, expiresAt: null, durationDays: 0, updatedAt: NOW }
-      : { isLifetime: false, expiresAt: TS(Math.max(Date.now(), k.expiresAt || 0) + t.hours * HOUR), durationDays: Math.min(36500, (k.durationDays || 0) + Math.round(t.hours / 24)), updatedAt: NOW };
-    await store.batch([['update', 'licenses', k.id, patch], payOp({ key: k.key, customer: k.label || '', hours: t.hours, lifetime: t.lifetime, amount: t.amount })]).catch((e) => { throw saveError(e); });
-    summary = `Đã cộng ${durText(t.hours, t.lifetime)} cho ${k.key} · ${money(t.amount)}`;
-  }, () => summary); } });
+  openRenew(usable, false);
+}
+// bulk = every listed key gets the same time and is charged the same amount, all or nothing
+function openRenew(usable, bulk) {
+  open({ title: bulk ? `Gia hạn hàng loạt ${usable.length} KEY` : 'Cộng giờ cho khách', ok: 'Cộng giờ', body: h`${bulk ? h`<p class="mut">Số giờ và số tiền bên dưới áp dụng cho <b>mỗi</b> KEY.</p>` : h`<label>KEY<select name="key">${usable.map((k) => h`<option value="${k.id}">${k.key} · ${left(k.expiresAt || 0)} (${dt(k.expiresAt)})</option>`)}</select></label>`}${timeFields(1)}`,
+  submit: (v) => { let summary = ''; const steps = []; return run(async () => {
+    const t = readTime(v), ops = [];
+    for (const id of bulk ? usable.map((k) => k.id) : [v.key]) {
+      const k = await store.get('licenses', id);
+      if (!k) throw new Error('Không tìm thấy KEY.');
+      if (k.isLifetime) throw new Error(`KEY ${k.key} đã là Vĩnh viễn.`);
+      const expires = t.lifetime ? null : Math.max(Date.now(), k.expiresAt || 0) + t.hours * HOUR;
+      const patch = t.lifetime ? { isLifetime: true, expiresAt: null, durationDays: 0, updatedAt: NOW }
+        : { isLifetime: false, expiresAt: TS(expires), durationDays: Math.min(36500, (k.durationDays || 0) + Math.round(t.hours / 24)), updatedAt: NOW };
+      const pay = payOp({ key: k.key, customer: k.label || '', hours: t.hours, lifetime: t.lifetime, amount: t.amount });
+      ops.push(['update', 'licenses', k.id, patch], pay);
+      steps.push({ id: k.id, expiresAt: expires, pay: pay[2], patch: { isLifetime: false, expiresAt: TS(k.expiresAt ?? null), durationDays: k.durationDays || 0 } });
+      summary = bulk ? `Đã cộng ${durText(t.hours, t.lifetime)} cho ${usable.length} KEY · ${money(t.amount * usable.length)}` : `Đã cộng ${durText(t.hours, t.lifetime)} cho ${k.key} · ${money(t.amount)}`;
+    }
+    await store.batch(ops).catch((e) => { throw saveError(e); });
+    if (bulk) S.sel.clear();
+  }, () => summary, () => S.sup && quickUndo(steps)); } });
 }
 // Undo a mistaken renewal: take the hours back and mark that payment refunded, both or neither.
 function undoDialog(k) {
@@ -629,9 +868,35 @@ function movePlan(id, step) {
   return run(() => saveOrder(list), 'Đã đổi thứ tự gói');
 }
 const ACT = {
+  kmenu: (id) => {
+    const k = byId('licenses', id), dev = k.boundDevices || [];
+    open({ title: k.key, body: h`<p class="mut">${k.label || '—'} · ${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}${k.lastUsedAt ? ' · Dùng gần nhất: ' + dt(k.lastUsedAt) : ''}<br>Máy: ${dev.join(', ') || 'chưa gắn'}</p><div class="more">${S.sup && btn('undo', k.id, 'Hoàn tác gia hạn', '', !lastPay(k.key))}${can('templates') && btn('msg', k.id, 'Chép tin nhắn')}${can('keys', 'unbind') && btn('unbind', k.id, 'Gỡ máy', '', !dev.length)}${can('keys', 'lock') && btn('lock', k.id, k.status === 'revoked' ? 'Mở khoá KEY' : 'Khoá KEY', k.status === 'revoked' ? 'ok' : 'warn')}${can('keys', 'delete') && btn('delkey', k.id, 'Xoá KEY', 'bad', dev.length > 0 || paidFor(k.key))}</div>` });
+  },
+  tmenu: (id) => open({ title: byId('trials', id).machineId || id, body: h`<div class="more">${can('trials', 'time') && h`${btn('ttime', id, 'Đổi thời gian')}${btn('treset', id, `Reset ${product().trialHours}h`)}`}${S.sup && btn('tdel', id, 'Xoá máy', 'bad')}</div>` }),
+  account: () => open({ title: uname(S.user.email), body: h`<div class="more">${btn('theme', '', 'Sáng / Tối')}${btn('pass', '', 'Đổi mật khẩu')}${S.sup && btn('backup', '', 'Sao lưu JSON')}${btn('out', '', 'Thoát', 'bad')}</div>` }),
+  seekey: (machine) => { const k = keyOfMachine(machine); if (!k) return; ACT.page('keys'); S.q = k.key; render(); },
+  tall: () => { const st = S.f.state, l = S.data.trials.filter((t) => (!st || TRIAL_FILTER[st](t)) && match(t.machineId || t.id, t.cpuLabel)); S.sel = new Set(l.every((t) => S.sel.has(t.id)) ? [] : l.map((t) => t.id)); render(); },
+  tbulk: () => { const ids = [...S.sel]; confirmDlg('Khoá hàng loạt?', `Khoá ${ids.length} máy dùng thử đã chọn.`, 'Khoá máy', () => run(async () => { await store.batch(ids.map((id) => ['update', 'trials', id, { blocked: true, updatedAt: NOW }])); S.sel.clear(); }, `Đã khoá ${ids.length} máy dùng thử`), 'warn'); },
   payinfo: (id) => { const p = S.data.payments.find((x) => x.id === id && (S.sup || x.by === S.user.uid)); if (p) open({ title: 'Chi tiết giao dịch', body: h`<p>Ngày giờ: ${dt(p.at)}</p><p>Khách hàng: ${p.customer || '—'}</p><p>KEY: ${p.key}</p><p>Loại: ${kind(p)}</p><p>Thời hạn: ${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</p><p>Số tiền: ${money(p.amount)}${p.refunded ? ' (đã hoàn)' : ''}</p><p>Người thu: ${p.byEmail}</p>` }); },
-  page: (id) => { S.page = id; S.q = ''; S.f = {}; S.sel.clear(); S.member = null; render(); },
-  chip: (id) => { S.f.state = id; render(); },
+  page: (id) => { S.page = id; S.q = ''; S.f = {}; S.sel.clear(); S.member = null; S.drawer = null; if (S.dlg) close(); render(); },
+  chip: (id) => { S.f.state = id; S.sel.clear(); render(); },
+  go: (id) => { ACT.page('keys'); S.f.state = id; render(); },
+  range: (id) => { S.range = Number(id); render(); },
+  tab: (id) => { S.tab = id; render(); },
+  palette: () => openPalette(),
+  bell: () => { if (S.data.accessRequests.length && S.sup) ACT.page('perms'); else ACT.go('soon'); },
+  more: () => open({ title: 'Tất cả mục', body: h`<div class="more">${PAGES.filter((p) => allowed(p[0])).map((p) => h`<button type="button" class="btn" data-act="page" data-id="${p[0]}">${ic(p[0])}${p[1]}</button>`)}</div>` }),
+  detail: (id) => { S.drawer = id; render(); },
+  dclose: () => { S.drawer = null; render(); },
+  newfor: (id) => createDialog('', customers().find((c) => c.id === id)?.name || ''),
+  light: () => { setPref('theme', ''); render(); },
+  dark: () => { setPref('theme', 'dark'); render(); },
+  toastundo: () => { const u = undoNow; $('#toast').innerHTML = ''; undoNow = null; u?.(); },
+  quick: (id) => { const f = $('#modal form'); f.life.value = ''; f.hours.disabled = f.amount.disabled = false; f.hours.value = id; sync(f, 'hours'); },
+  brenew: () => { const l = S.data.licenses.filter((k) => S.sel.has(k.id) && !k.isLifetime); if (!l.length) return toast('Các KEY này đã là Vĩnh viễn.'); openRenew(l, true); },
+  bcopy: () => copy(S.data.licenses.filter((k) => S.sel.has(k.id)).map((k) => k.key).join('\n')),
+  bclear: () => { S.sel.clear(); render(); },
+  ptoggle: (id) => { const p = byId('plans', id); run(() => store.update('plans', id, { active: p.active === false }), `${p.active === false ? 'Đã bật' : 'Đã tắt'} gói ${p.name}`); },
   clear: () => { S.q = ''; S.f = {}; render(); },
   sort: (id) => {
     const [table, col] = id.split('.'), [on, dir] = S.sort[table] || [];
@@ -639,7 +904,7 @@ const ACT = {
     render();
     S.dlg?.redraw?.();
   },
-  close, refresh: () => load().then(() => toast('Đã làm mới dữ liệu')),
+  close,
   hide: () => { S.hide = !S.hide; render(); },
   theme: () => setPref('theme', document.documentElement.dataset.theme === 'dark' ? '' : 'dark'),
   accent: (c) => setPref('accent', c),
@@ -658,7 +923,6 @@ const ACT = {
     if (p) { f.hours.value = p.hours; f.amount.value = num(p.price); }
     sync(f);
   },
-  pickplan: (id) => { S.pickPlan = id; render(); },
   up: (id) => movePlan(id, -1),
   down: (id) => movePlan(id, 1),
   autosort: () => run(() => saveOrder([...S.data.plans].sort((a, b) => span(a) - span(b) || a.price - b.price)), 'Đã tự sắp xếp theo thời hạn'),
@@ -681,7 +945,7 @@ const ACT = {
     if (S.product === id || S.busy) return;
     S.product = id;
     try { localStorage.setItem('adm-product', id); } catch { /* private mode */ }
-    S.data.licenses = []; S.sel.clear(); S.q = '';
+    S.data.licenses = []; S.data.trials = []; S.sel.clear(); S.q = ''; S.at = 0; S.drawer = null;
     render();
     load();
   },
@@ -691,9 +955,9 @@ const ACT = {
   cust: (id) => {
     const c = customers().find((x) => x.id === id);
     open({ title: c ? 'Sửa khách hàng' : 'Thêm khách hàng', ok: 'Lưu', body: h`${field('Tên khách', 'name', c?.name || '', `required maxlength="120" ${c ? 'readonly' : ''}`)}${field('Liên hệ (SĐT / email)', 'contact', c?.contact || '', 'maxlength="200"')}`,
-      submit: (v) => run(() => store.set('customers', custId(v.name), { name: v.name.trim(), contact: v.contact.trim(), pinned: !!c?.pinned }), 'Đã cập nhật khách hàng') });
+      submit: (v) => run(() => saveCust(v.name, { contact: v.contact.trim() }), 'Đã cập nhật khách hàng') });
   },
-  pin: (id) => { const c = customers().find((x) => x.id === id); run(() => store.set('customers', id, { name: c.name, contact: c.contact, pinned: !c.pinned }), 'Đã cập nhật ghim'); },
+  pin: (id) => { const c = customers().find((x) => x.id === id); run(() => saveCust(c.name, { pinned: !c.pinned }), 'Đã cập nhật ghim'); },
   hours: (id) => renewDialog(customers().find((x) => x.id === id).keys),
   ckeys: (id) => { const c = customers().find((x) => x.id === id); open({ redraw: () => ACT.ckeys(id), title: 'KEY của khách: ' + c.name, wide: true, body: table([th('Mã KEY', 'ckeys.key'), th('Thời hạn', 'ckeys.exp'), th('Thiết bị', 'ckeys.dev'), th('Trạng thái', 'ckeys.state')], sorted('ckeys', c.keys).map((k) => h`<tr><td><b>${k.key}</b></td><td>${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}</td><td>${(k.boundDevices || []).length}/${k.maxDevices || 1}</td><td><span class="tag ${health(k)}">${STATE_TEXT[health(k)]}</span></td></tr>`)) }); },
   xcust: () => csv('khach-hang', [['Khách', 'Liên hệ', 'Số KEY'], ...customers().map((c) => [c.name, c.contact, c.keys.length])]),
@@ -708,7 +972,7 @@ const ACT = {
     const p = byId('plans', id);
     open({ title: p ? 'Sửa gói giá' : 'Thêm gói giá', ok: 'Lưu', body: h`${field('Tên gói', 'name', p?.name || '', 'required maxlength="60"')}${field('Số giờ (0 = Vĩnh viễn)', 'hours', p?.hours ?? 720, 'type="number" min="0" required')}${field('Giá bán (đ)', 'price', p?.price ?? 0, 'type="number" min="0" required')}`,
       submit: (v) => run(async () => {
-        await store.set('plans', id || uid(), { name: v.name.trim(), hours: Number(v.hours), price: Number(v.price), ...(p?.order !== undefined && { order: p.order }) });
+        await store.set('plans', id || uid(), { name: v.name.trim(), hours: Number(v.hours), price: Number(v.price), ...(p?.order !== undefined && { order: p.order }), ...(p?.active === false && { active: false }) });
         if (p && p.price !== Number(v.price)) { try { await store.set('priceHistory', uid(), { name: v.name, from: p.price, to: Number(v.price), by: S.user.email, at: NOW }); } catch { /* optional */ } }
       }, p ? 'Đã cập nhật gói' : 'Đã thêm gói') });
   },
@@ -805,7 +1069,12 @@ ACT.clearperms = () => {
 };
 
 /* ---------- events ---------- */
-document.addEventListener('click', (e) => { const t = e.target.closest('[data-act]'); if (t && !t.disabled) ACT[t.dataset.act]?.(t.dataset.id || ''); });
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act]');
+  if (t) { if (!t.disabled) ACT[t.dataset.act]?.(t.dataset.id || ''); return; }
+  const row = e.target.closest('[data-row]');
+  if (row) ACT.detail(row.dataset.row);
+});
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { S.q = e.target.value; if (!e.isComposing) render(); }
   const f = e.target.form, n = e.target.name;
@@ -818,6 +1087,7 @@ document.addEventListener('submit', (e) => {
   const f = e.target, v = Object.fromEntries(new FormData(f));
   if (f.dataset.form === 'login') signin(() => store.signIn(toLogin(v.email), v.password));
   if (f.dataset.form === 'dlg') S.dlg?.submit?.(v);
+  if (f.dataset.form === 'note') { const c = customers().find((x) => x.id === S.drawer); if (c) run(() => saveCust(c.name, { note: v.note.trim().slice(0, 500) }), `Đã lưu ghi chú cho ${c.name}`); }
   if (f.dataset.form === 'tpl') run(() => store.set('settings', 'template', { text: v.text.slice(0, 2000) }), 'Đã lưu mẫu tin nhắn');
   if (f.dataset.form === 'perms') {
     const perms = readPerms(f), pre = presetOf(perms), who = uname(byId('admins', S.member)?.email) || S.member;
@@ -831,6 +1101,36 @@ async function signin(fn) {
 function setPref(k, v) { try { localStorage.setItem('adm2-' + k, v); } catch { /* private mode */ } if (k === 'theme') document.documentElement.dataset.theme = v; else document.documentElement.style.setProperty('--ac', v); }
 try { for (const k of ['theme', 'accent']) { const v = localStorage.getItem('adm2-' + k); if (v) setPref(k, v); } } catch { /* ignore */ }
 
+document.addEventListener('keydown', (e) => {
+  if (!S.admin) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
+  if (e.key === 'Escape') {
+    if ($('.cmd-backdrop')) $('.cmd-backdrop').remove();
+    else if (S.dlg) close();
+    else if (S.drawer) ACT.dclose();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || S.dlg || $('.cmd-backdrop') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  const key = e.key.toLowerCase();
+  if (key === '/') { e.preventDefault(); const q = $('#q'); if (q) q.focus(); else openPalette(); }
+  else if (key === 'n' && can('keys', 'create')) { e.preventDefault(); createDialog(); }
+});
+// drag a price card onto another to move it there
+let dragged = null;
+document.addEventListener('dragstart', (e) => { const c = e.target.closest?.('[data-plan]'); if (c) { dragged = c.dataset.plan; e.dataTransfer.setData('text/plain', dragged); } });
+document.addEventListener('dragover', (e) => { if (dragged && e.target.closest?.('[data-plan]')) e.preventDefault(); });
+document.addEventListener('dragend', () => { dragged = null; });
+document.addEventListener('drop', (e) => {
+  const to = e.target.closest?.('[data-plan]')?.dataset.plan;
+  if (!dragged || !to || to === dragged || !can('pricing', 'edit')) return;
+  e.preventDefault();
+  const list = sortedPlans(), from = list.findIndex((p) => p.id === dragged), at = list.findIndex((p) => p.id === to);
+  list.splice(at, 0, ...list.splice(from, 1));
+  run(() => saveOrder(list), 'Đã đổi thứ tự gói');
+});
+// keep countdowns moving
+setInterval(() => { if (S.admin && !S.dlg && !S.busy && !S.drawer && !document.hidden && ['dash', 'keys', 'trials'].includes(S.page) && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) render(); }, 60e3);
+
 // sign out after 30 idle minutes; refresh every 5 minutes when nothing is being edited (each refresh re-reads every record)
 let idle;
 const bump = () => { clearTimeout(idle); if (S.user) idle = setTimeout(() => store.signOut(), 30 * 60e3); };
@@ -840,7 +1140,7 @@ setInterval(() => { if (S.admin && !S.dlg && !S.busy && !document.hidden && !['I
 render();
 // Điện thoại: gắn tên cột vào từng ô để bảng hiển thị thành thẻ (xem CSS @media trong index.html).
 function labelTables() {
-  for (const table of document.querySelectorAll('.tw table')) {
+  for (const table of document.querySelectorAll('.tw:not(.smart) table')) {
     const names = [...(table.tHead?.rows[0]?.cells || [])].map((c) => c.textContent.trim());
     for (const row of table.tBodies[0]?.rows || []) [...row.cells].forEach((td, i) => {
       if (td.colSpan > 1 || td.dataset.done) return;
@@ -859,8 +1159,19 @@ for (const id of ['#app', '#modal']) new MutationObserver(labelTables).observe($
 // giữ mục đang mở nằm trong tầm nhìn trên thanh menu ngang
 new MutationObserver(() => { const on = $('aside .menu.on'), bar = on?.parentElement; if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - 8; }).observe($('#app'), { childList: true });
 store = await firebaseStore();
+// vẽ lại khi dữ liệu trên máy chủ đổi; đang sửa dở một ô hay một form thì đợi xong mới vẽ
+let liveT;
+const editing = () => S.dlg || S.busy || (S.page === 'perms' && S.member) || S.page === 'templates'
+  || (document.activeElement?.matches('input:not([type=checkbox]), textarea, select') && document.activeElement.id !== 'q');
+function liveUpdate() {
+  clearTimeout(liveT);
+  liveT = setTimeout(() => { if (!S.admin) return; if (editing()) return liveUpdate(); load(true); }, 400);
+}
+store.onChange?.(liveUpdate);
 store.watchAuth(async (user) => {
-  Object.assign(S, { user, admin: false, sup: false, perms: {}, dlg: null, member: null });
+  store.unwatch?.();
+  Object.assign(S, { user, admin: false, sup: false, perms: {}, dlg: null, member: null, drawer: null, at: 0 });
+  $('.cmd-backdrop')?.remove();
   Object.keys(S.data).forEach((k) => (S.data[k] = []));
   if (user) {
     if (user.emailVerified && SUPERS.includes(String(user.email).toLowerCase())) Object.assign(S, { admin: true, sup: true });
