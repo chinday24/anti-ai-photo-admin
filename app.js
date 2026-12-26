@@ -913,7 +913,7 @@ const ACT = {
       pays.forEach((p) => ops.push(['delete', 'payments', p.id]));
       for (let i = 0; i < ops.length; i += 400) await store.batch(ops.slice(i, i + 400));
       S.drawer = null;
-    }, `Super Admin đã xóa toàn bộ dữ liệu khách hàng ${c.name} (${keys.length} KEY, ${pays.length} giao dịch)`, 'bad');
+    }, `Super Admin đã xóa toàn bộ dữ liệu khách hàng ${c.name} (${keys.length} KEY, ${pays.length} giao dịch)`), 'bad');
   },
   dclose: () => { S.drawer = null; render(); },
   newfor: (id) => createDialog('', customers().find((c) => c.id === id)?.name || ''),
