@@ -344,7 +344,11 @@ service cloud.firestore {
           // Register-only: visible in Admin immediately, but no trial time is consumed.
           (incoming().trialStarted == false && incoming().expiresAt == request.time)
           // Direct user start remains supported.
-          || (incoming().trialStarted == true
+          || (('trialStarted' in incoming()) && incoming().trialStarted == true
+            && incoming().expiresAt >= request.time + duration.value(175, 'm')
+            && incoming().expiresAt <= request.time + duration.value(185, 'm'))
+          // Backward compatibility for older installed builds that do not send trialStarted.
+          || (!('trialStarted' in incoming())
             && incoming().expiresAt >= request.time + duration.value(175, 'm')
             && incoming().expiresAt <= request.time + duration.value(185, 'm'))
         );
@@ -376,7 +380,11 @@ service cloud.firestore {
           || (
             incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenAt', 'exportCount', 'updatedAt'])
             && incoming().lastSeenAt == request.time
-            && incoming().trialStarted == existing().trialStarted
+            && (
+              (!('trialStarted' in incoming()) && !('trialStarted' in existing()))
+              || (('trialStarted' in incoming()) && ('trialStarted' in existing())
+                && incoming().trialStarted == existing().trialStarted)
+            )
             && incoming().expiresAt == existing().expiresAt
             && incoming().blocked == existing().blocked
             && incoming().exportCount >= existing().exportCount
