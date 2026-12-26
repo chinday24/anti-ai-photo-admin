@@ -342,7 +342,7 @@ service cloud.firestore {
         && incoming().exportCount == 0
         && (
           // Register-only: visible in Admin immediately, but no trial time is consumed.
-          (incoming().trialStarted == false && incoming().expiresAt == request.time)
+          (('trialStarted' in incoming()) && incoming().trialStarted == false && incoming().expiresAt == request.time)
           // Direct user start remains supported.
           || (('trialStarted' in incoming()) && incoming().trialStarted == true
             && incoming().expiresAt >= request.time + duration.value(175, 'm')
