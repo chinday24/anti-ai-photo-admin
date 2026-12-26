@@ -364,7 +364,9 @@ service cloud.firestore {
           ]))
           // A device may start its own pending trial once, if the UI explicitly requests it.
           || (
-            existing().trialStarted == false
+            ('trialStarted' in existing())
+            && existing().trialStarted == false
+            && ('trialStarted' in incoming())
             && incoming().trialStarted == true
             && incoming().startedAt == request.time
             && incoming().expiresAt >= request.time + duration.value(175, 'm')
