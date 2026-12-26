@@ -401,7 +401,9 @@ function keyList() {
 const contactOf = (name) => S.data.customers.find((c) => custId(c.name || c.id) === custId(name || ''))?.contact || '';
 const keyOfMachine = (m) => S.data.licenses.find((k) => (k.boundDevices || []).includes(m));
 const converted = (t) => Boolean(keyOfMachine(t.machineId || t.id));
-const TRIAL_FILTER = { active: (t) => !converted(t) && trialState(t) === 'active', expired: (t) => !converted(t) && trialState(t) === 'expired', done: converted, blocked: (t) => trialState(t) === 'blocked' };
+const MACHINE_ONLINE_MS = 3 * 60 * 1000;
+const machineOnline = (t) => Boolean(t.lastSeenAt && Date.now() - t.lastSeenAt <= MACHINE_ONLINE_MS);
+const TRIAL_FILTER = { active: (t) => !converted(t) && trialState(t) === 'active', expired: (t) => !converted(t) && trialState(t) === 'expired', done: converted, blocked: (t) => trialState(t) === 'blocked', online: machineOnline, offline: (t) => !machineOnline(t) };
 function ago(ms) {
   if (!ms) return '—';
   const m = Math.max(1, Math.round((Date.now() - ms) / 6e4));
@@ -495,20 +497,22 @@ const VIEW = {
   },
   trials() {
     const all = S.data.trials, st = S.f.state || '', lich = S.product === 'lich';
-    const list = sorted('trials', all.filter((t) => (!st || TRIAL_FILTER[st](t)) && match(t.machineId || t.id, t.cpuLabel)));
+    const list = sorted('trials', all.filter((t) => (!st || TRIAL_FILTER[st]?.(t)) && match(t.machineId || t.id, t.cpuLabel)));
     const picked = list.filter((t) => S.sel.has(t.id));
-    return h`${counted([['', 'Tất cả', all.length], ...[['active', 'Đang dùng thử'], ['expired', 'Hết giờ'], ['done', 'Đã chuyển đổi'], ['blocked', 'Đã khoá']].map(([v, t]) => [v, t, all.filter(TRIAL_FILTER[v]).length])])}
-    <div class="banner">ⓘ Quy định dùng thử: Anti AI Photo: 1 giờ • Auto Lịch: 3 giờ (tối đa 10 file xuất)</div>
+    const onlineCount = all.filter(machineOnline).length;
+    return h`${counted([['', 'Tất cả máy', all.length], ...[['online', 'Đang online', onlineCount], ['offline', 'Offline', all.length - onlineCount], ['active', 'Đang dùng thử', all.filter(TRIAL_FILTER.active).length], ['expired', 'Hết giờ', all.filter(TRIAL_FILTER.expired).length], ['done', 'Đã chuyển KEY', all.filter(TRIAL_FILTER.done).length], ['blocked', 'Đã khoá', all.filter(TRIAL_FILTER.blocked).length]].map(([v, t, n]) => [v, t, n])])}
+    <div class="banner">Lịch sử máy được giữ lại trong hệ thống. Online = có tín hiệu trong 3 phút gần nhất. Anti AI Photo: ${PRODUCTS.photo.trialHours} giờ • Lịch Pro: ${PRODUCTS.lich.trialHours} giờ.</div>
     <div class="row filters">${search('Tìm theo mã máy hoặc cấu hình')}</div>
     ${picked.length > 0 && can('trials', 'lock') && h`<div class="bulkbar" role="toolbar" aria-label="Thao tác hàng loạt"><span>Đã chọn ${picked.length} máy</span>${btn('tbulk', '', 'Khoá máy')}${btn('bclear', '', '✕ Hủy')}</div>`}
-    ${smartTable('t-trials', [h`<th><input type="checkbox" data-act="tall" aria-label="Chọn tất cả" ${list.length && picked.length === list.length ? 'checked' : ''}></th>`, th('Mã máy (CPU ID)', 'trials.machine'), th('Sản phẩm'), th('Thời gian còn lại', 'trials.exp'), th('Số file đã xuất'), th('Thao tác')], list.map((t) => {
-      const id = t.machineId || t.id, done = converted(t), used = t.exportCount || 0, on = S.sel.has(t.id);
+    ${smartTable('t-trials', [h`<th><input type="checkbox" data-act="tall" aria-label="Chọn tất cả" ${list.length && picked.length === list.length ? 'checked' : ''}></th>`, th('Mã máy (CPU ID)', 'trials.machine'), th('Sản phẩm'), th('Trạng thái máy'), th('Dùng thử'), th('Số file đã xuất'), th('Thao tác')], list.map((t) => {
+      const id = t.machineId || t.id, done = converted(t), used = t.exportCount || 0, on = S.sel.has(t.id), online = machineOnline(t);
       return h`<tr class="${on ? 'picked' : ''}"><td class="c-pick"><input type="checkbox" data-act="pick" data-id="${t.id}" aria-label="Chọn ${id}" ${on ? 'checked' : ''}></td>
-      <td class="c-main"><div class="who3">${ic('chip')}<div><b>${id}</b><div class="mut">${t.cpuLabel}${t.lastSeenAt ? ' · ' + ago(t.lastSeenAt) : ''}</div></div></div></td>
+      <td class="c-main"><div class="who3">${ic('chip')}<div><b>${id}</b><div class="mut">${t.cpuLabel || 'Chưa rõ cấu hình'} · Lần cuối: ${ago(t.lastSeenAt)}</div></div></div></td>
       <td class="c-prod"><span class="tag ${lich ? 'p-lich' : 'p-photo'}">${product().name}</span></td>
-      <td class="c-exp">${done ? h`<span class="tag active">Đã chuyển đổi</span>` : t.blocked ? h`<span class="tag blocked">Đã khoá</span>` : (t.expiresAt || 0) <= Date.now() ? h`<span class="tag expired" title="${dt(t.expiresAt)}">Hết giờ</span>` : expiry(t.expiresAt)}</td>
+      <td class="c-online">${online ? h`<span class="tag active">● Đang online</span>` : h`<span class="tag">Offline</span>`}</td>
+      <td class="c-exp">${done ? h`<span class="tag active">Đã chuyển KEY</span>` : t.blocked ? h`<span class="tag blocked">Đã khoá</span>` : (t.expiresAt || 0) <= Date.now() ? h`<span class="tag expired" title="${dt(t.expiresAt)}">Chưa dùng / Hết giờ</span>` : expiry(t.expiresAt)}</td>
       <td class="c-files">${done ? h`<span class="mut">Đã lên KEY</span>` : lich ? h`<span>${used}/10 file${used >= 10 ? ' (Hết lượt)' : ''}</span><progress class="${used >= 10 ? 'full' : ''}" max="10" value="${Math.min(10, used)}" aria-label="Số file đã xuất"></progress>` : h`<span class="mut">Không giới hạn</span>`}</td>
-      <td class="c-act"><div class="row">${done ? btn('seekey', id, 'Xem KEY') : can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Nâng cấp KEY', 'pri')}${can('trials', 'lock') && ibtn('tblock', t.id, t.blocked ? 'unlock' : 'lock', t.blocked ? 'Mở khoá máy' : 'Khoá máy')}${ibtn('tmenu', t.id, 'more3', 'Thao tác khác')}</div></td></tr>`;
+      <td class="c-act"><div class="row">${!done && can('trials', 'time') && btn('treset', t.id, 'Mở thử ' + product().trialHours + 'h', 'pri')}${done ? btn('seekey', id, 'Xem KEY') : can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Nâng cấp KEY')}${can('trials', 'lock') && ibtn('tblock', t.id, t.blocked ? 'unlock' : 'lock', t.blocked ? 'Mở khoá máy' : 'Khoá máy')}</div></td></tr>`;
     }))}`;
   },
   revenue() {
@@ -878,7 +882,7 @@ const ACT = {
     const k = byId('licenses', id), dev = k.boundDevices || [];
     open({ title: k.key, body: h`<p class="mut">${k.label || '—'} · ${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}${k.lastUsedAt ? ' · Dùng gần nhất: ' + dt(k.lastUsedAt) : ''}<br>Máy: ${dev.join(', ') || 'chưa gắn'}</p><div class="more">${S.sup && btn('undo', k.id, 'Hoàn tác gia hạn', '', !lastPay(k.key))}${can('templates') && btn('msg', k.id, 'Chép tin nhắn')}${can('keys', 'unbind') && btn('unbind', k.id, 'Gỡ máy', '', !dev.length)}${can('keys', 'lock') && btn('lock', k.id, k.status === 'revoked' ? 'Mở khoá KEY' : 'Khoá KEY', k.status === 'revoked' ? 'ok' : 'warn')}${can('keys', 'delete') && btn('delkey', k.id, 'Xoá KEY', 'bad', dev.length > 0 || paidFor(k.key))}</div>` });
   },
-  tmenu: (id) => open({ title: byId('trials', id).machineId || id, body: h`<div class="more">${can('trials', 'time') && h`${btn('ttime', id, 'Đổi thời gian')}${btn('treset', id, `Reset ${product().trialHours}h`)}`}${S.sup && btn('tdel', id, 'Xoá máy', 'bad')}</div>` }),
+  tmenu: (id) => open({ title: byId('trials', id).machineId || id, body: h`<div class="more">${can('trials', 'time') && h`${btn('ttime', id, 'Đổi thời gian')}${btn('treset', id, `Mở thử ${product().trialHours}h`)}`}</div>` }),
   account: () => open({ title: uname(S.user.email), body: h`<div class="more">${btn('theme', '', 'Sáng / Tối')}${btn('pass', '', 'Đổi mật khẩu')}${S.sup && btn('backup', '', 'Sao lưu JSON')}${btn('out', '', 'Thoát', 'bad')}</div>` }),
   seekey: (machine) => { const k = keyOfMachine(machine); if (!k) return; ACT.page('keys'); S.q = k.key; render(); },
   tall: () => { const st = S.f.state, l = S.data.trials.filter((t) => (!st || TRIAL_FILTER[st](t)) && match(t.machineId || t.id, t.cpuLabel)); S.sel = new Set(l.every((t) => S.sel.has(t.id)) ? [] : l.map((t) => t.id)); render(); },
