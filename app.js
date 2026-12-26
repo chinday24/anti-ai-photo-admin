@@ -200,7 +200,7 @@ function rel(ms) {
 }
 const soon = (k) => k.status !== 'revoked' && !k.isLifetime && (k.expiresAt || 0) > Date.now() && k.expiresAt - Date.now() < DAY;
 const expiry = (ms) => h`<span class="tag ${ms <= Date.now() ? 'expired' : ms - Date.now() < DAY ? 'expiring' : 'active'}" title="${dt(ms)}">${rel(ms)}</span>`;
-const trialState = (t) => t.blocked ? 'blocked' : (t.expiresAt || 0) > Date.now() ? 'active' : 'expired';
+const trialState = (t) => t.blocked ? 'blocked' : t.trialStarted === false ? 'pending' : (t.expiresAt || 0) > Date.now() ? 'active' : 'expired';
 const STATE_TEXT = { active: 'Hoạt động', expiring: 'Sắp hết hạn', expired: 'Hết hạn', revoked: 'Đã khoá', blocked: 'Đã khoá' };
 const left = (ms) => { const d = ms - Date.now(); return d <= 0 ? 'Đã hết hạn' : d < HOUR ? `Còn ${Math.ceil(d / 6e4)} phút` : d < 2 * DAY ? `Còn ${Math.ceil(d / HOUR)} giờ` : `Còn ${Math.ceil(d / DAY)} ngày`; };
 const custId = (name) => encodeURIComponent(name.trim().toLowerCase()).replace(/%/g, '_').replace(/\./g, '-').slice(0, 128);
@@ -403,7 +403,7 @@ const keyOfMachine = (m) => S.data.licenses.find((k) => (k.boundDevices || []).i
 const converted = (t) => Boolean(keyOfMachine(t.machineId || t.id));
 const MACHINE_ONLINE_MS = 3 * 60 * 1000;
 const machineOnline = (t) => Boolean(t.lastSeenAt && Date.now() - t.lastSeenAt <= MACHINE_ONLINE_MS);
-const TRIAL_FILTER = { active: (t) => !converted(t) && trialState(t) === 'active', expired: (t) => !converted(t) && trialState(t) === 'expired', done: converted, blocked: (t) => trialState(t) === 'blocked', online: machineOnline, offline: (t) => !machineOnline(t) };
+const TRIAL_FILTER = { active: (t) => !converted(t) && trialState(t) === 'active', pending: (t) => !converted(t) && trialState(t) === 'pending', expired: (t) => !converted(t) && trialState(t) === 'expired', done: converted, blocked: (t) => trialState(t) === 'blocked', online: machineOnline, offline: (t) => !machineOnline(t) };
 function ago(ms) {
   if (!ms) return '—';
   const m = Math.max(1, Math.round((Date.now() - ms) / 6e4));
@@ -500,7 +500,7 @@ const VIEW = {
     const list = sorted('trials', all.filter((t) => (!st || TRIAL_FILTER[st]?.(t)) && match(t.machineId || t.id, t.cpuLabel)));
     const picked = list.filter((t) => S.sel.has(t.id));
     const onlineCount = all.filter(machineOnline).length;
-    return h`${counted([['', 'Tất cả máy', all.length], ...[['online', 'Đang online', onlineCount], ['offline', 'Offline', all.length - onlineCount], ['active', 'Đang dùng thử', all.filter(TRIAL_FILTER.active).length], ['expired', 'Hết giờ', all.filter(TRIAL_FILTER.expired).length], ['done', 'Đã chuyển KEY', all.filter(TRIAL_FILTER.done).length], ['blocked', 'Đã khoá', all.filter(TRIAL_FILTER.blocked).length]].map(([v, t, n]) => [v, t, n])])}
+    return h`${counted([['', 'Tất cả máy', all.length], ...[['online', 'Đang online', onlineCount], ['offline', 'Offline', all.length - onlineCount], ...(lich ? [['pending', 'Chưa mở thử', all.filter(TRIAL_FILTER.pending).length]] : []), ['active', 'Đang dùng thử', all.filter(TRIAL_FILTER.active).length], ['expired', 'Hết giờ', all.filter(TRIAL_FILTER.expired).length], ['done', 'Đã chuyển KEY', all.filter(TRIAL_FILTER.done).length], ['blocked', 'Đã khoá', all.filter(TRIAL_FILTER.blocked).length]].map(([v, t, n]) => [v, t, n])])}
     <div class="banner">Lịch sử máy được giữ lại trong hệ thống. Online = có tín hiệu trong 3 phút gần nhất. Anti AI Photo: ${PRODUCTS.photo.trialHours} giờ • Lịch Pro: ${PRODUCTS.lich.trialHours} giờ.</div>
     <div class="row filters">${search('Tìm theo mã máy hoặc cấu hình')}</div>
     ${picked.length > 0 && can('trials', 'lock') && h`<div class="bulkbar" role="toolbar" aria-label="Thao tác hàng loạt"><span>Đã chọn ${picked.length} máy</span>${btn('tbulk', '', 'Khoá máy')}${btn('bclear', '', '✕ Hủy')}</div>`}
@@ -510,9 +510,9 @@ const VIEW = {
       <td class="c-main"><div class="who3">${ic('chip')}<div><b>${id}</b><div class="mut">${t.cpuLabel || 'Chưa rõ cấu hình'} · Lần cuối: ${ago(t.lastSeenAt)}</div></div></div></td>
       <td class="c-prod"><span class="tag ${lich ? 'p-lich' : 'p-photo'}">${product().name}</span></td>
       <td class="c-online">${online ? h`<span class="tag active">● Đang online</span>` : h`<span class="tag">Offline</span>`}</td>
-      <td class="c-exp">${done ? h`<span class="tag active">Đã chuyển KEY</span>` : t.blocked ? h`<span class="tag blocked">Đã khoá</span>` : (t.expiresAt || 0) <= Date.now() ? h`<span class="tag expired" title="${dt(t.expiresAt)}">Chưa dùng / Hết giờ</span>` : expiry(t.expiresAt)}</td>
+      <td class="c-exp">${done ? h`<span class="tag active">Đã chuyển KEY</span>` : t.blocked ? h`<span class="tag blocked">Đã khoá</span>` : lich && t.trialStarted === false ? h`<span class="tag expiring">Chưa mở thử</span>` : (t.expiresAt || 0) <= Date.now() ? h`<span class="tag expired" title="${dt(t.expiresAt)}">Hết giờ</span>` : expiry(t.expiresAt)}</td>
       <td class="c-files">${done ? h`<span class="mut">Đã lên KEY</span>` : lich ? h`<span>${used}/10 file${used >= 10 ? ' (Hết lượt)' : ''}</span><progress class="${used >= 10 ? 'full' : ''}" max="10" value="${Math.min(10, used)}" aria-label="Số file đã xuất"></progress>` : h`<span class="mut">Không giới hạn</span>`}</td>
-      <td class="c-act"><div class="row">${!done && can('trials', 'time') && btn('treset', t.id, 'Mở thử ' + product().trialHours + 'h', 'pri')}${done ? btn('seekey', id, 'Xem KEY') : can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Nâng cấp KEY')}${can('trials', 'lock') && ibtn('tblock', t.id, t.blocked ? 'unlock' : 'lock', t.blocked ? 'Mở khoá máy' : 'Khoá máy')}</div></td></tr>`;
+      <td class="c-act"><div class="row">${!done && can('trials', 'time') && btn('treset', t.id, (lich && t.trialStarted === false ? 'Mở thử ' : 'Reset ') + product().trialHours + 'h', 'pri')}${done ? btn('seekey', id, 'Xem KEY') : can('trials', 'create') && can('keys', 'create') && btn('new', t.id, 'Nâng cấp KEY')}${can('trials', 'lock') && ibtn('tblock', t.id, t.blocked ? 'unlock' : 'lock', t.blocked ? 'Mở khoá máy' : 'Khoá máy')}</div></td></tr>`;
     }))}`;
   },
   revenue() {
@@ -1000,7 +1000,7 @@ const ACT = {
   ckeys: (id) => { const c = customers().find((x) => x.id === id); open({ redraw: () => ACT.ckeys(id), title: 'KEY của khách: ' + c.name, wide: true, body: table([th('Mã KEY', 'ckeys.key'), th('Thời hạn', 'ckeys.exp'), th('Thiết bị', 'ckeys.dev'), th('Trạng thái', 'ckeys.state')], sorted('ckeys', c.keys).map((k) => h`<tr><td><b>${k.key}</b></td><td>${k.isLifetime ? 'Vĩnh viễn' : dt(k.expiresAt)}</td><td>${(k.boundDevices || []).length}/${k.maxDevices || 1}</td><td><span class="tag ${health(k)}">${STATE_TEXT[health(k)]}</span></td></tr>`)) }); },
   xcust: () => csv('khach-hang', [['Khách', 'Liên hệ', 'Số KEY'], ...customers().map((c) => [c.name, c.contact, c.keys.length])]),
   ttime: (id) => open({ title: 'Đổi thời gian dùng thử', ok: 'Áp dụng', body: field('Số phút cộng thêm (số âm để trừ)', 'min', 60, 'type="number" required'), submit: (v) => setTrial(id, { expiresAt: TS(Math.max(Date.now(), byId('trials', id).expiresAt || 0) + Number(v.min) * 6e4) }, `Đã đổi giờ máy ${id}`) }),
-  treset: (id) => confirmDlg(`Đặt lại ${product().trialHours} giờ dùng thử?`, 'Hạn mới được tính từ bây giờ.', 'Đặt lại', () => setTrial(id, { expiresAt: TS(Date.now() + product().trialHours * HOUR), blocked: false, ...(S.product === 'lich' ? { exportCount: 0 } : {}) }, `Đã đặt lại giờ cho ${id}`), 'warn'),
+  treset: (id) => confirmDlg(`${byId('trials', id).trialStarted === false ? 'Mở' : 'Đặt lại'} ${product().trialHours} giờ dùng thử?`, 'Thời gian chỉ bắt đầu tính từ lúc bạn xác nhận.', 'Xác nhận', () => setTrial(id, { expiresAt: TS(Date.now() + product().trialHours * HOUR), blocked: false, ...(S.product === 'lich' ? { trialStarted: true, startedAt: TS(Date.now()), exportCount: 0 } : {}) }, `${byId('trials', id).trialStarted === false ? 'Đã mở' : 'Đã đặt lại'} ${product().trialHours} giờ cho ${id}`), 'warn'),
   tblock: (id) => { const b = !byId('trials', id).blocked; confirmDlg(b ? 'Khoá máy dùng thử?' : 'Mở khoá máy?', id, b ? 'Khoá máy' : 'Mở khoá', () => setTrial(id, { blocked: b }, `${b ? 'Đã khoá' : 'Đã mở khoá'} máy ${id}`), b ? 'warn' : 'ok'); },
   tdel: (id) => confirmDlg('Xoá máy dùng thử?', id + ' — máy có thể được dùng thử lại.', 'Xoá', () => run(() => store.del('trials', id), `Đã xoá máy ${id}`)),
   refund: (id) => confirmDlg('Ghi nhận hoàn tiền?', 'Khoản thu này sẽ bị trừ khỏi doanh thu.', 'Hoàn tiền', () => run(() => store.update('payments', id, { refunded: true }), 'Đã ghi hoàn tiền'), 'warn'),
