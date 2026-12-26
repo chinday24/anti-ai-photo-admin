@@ -142,7 +142,7 @@ async function firebaseStore() {
     set: (c, id, o) => F.setDoc(F.doc(db, colName(c), id), enc(o)),
     update: (c, id, o) => F.updateDoc(F.doc(db, colName(c), id), enc(o)),
     del: (c, id) => F.deleteDoc(F.doc(db, colName(c), id)),
-    batch: (ops) => { const b = F.writeBatch(db); ops.forEach(([op, c, id, o]) => b[op](F.doc(db, colName(c), id), enc(o))); return b.commit(); },
+    batch: (ops) => { const b = F.writeBatch(db); ops.forEach(([op, c, id, o]) => { const ref = F.doc(db, colName(c), id); if (op === 'delete') b.delete(ref); else b[op](ref, enc(o)); }); return b.commit(); },
     watchAuth: (cb) => au.onAuthStateChanged(auth, cb),
     signIn: (e, p) => au.signInWithEmailAndPassword(auth, e, p),
     google: () => { const p = new au.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return au.signInWithPopup(auth, p); },
