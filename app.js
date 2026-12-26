@@ -206,7 +206,7 @@ const custId = (name) => encodeURIComponent(name.trim().toLowerCase()).replace(/
 function customers() {
   const map = new Map();
   const add = (name) => { const id = custId(name); if (!map.has(id)) map.set(id, { id, name, contact: '', note: '', pinned: false, keys: [] }); return map.get(id); };
-  S.data.customers.forEach((c) => Object.assign(add(c.name || c.id), { contact: c.contact || '', note: c.note || '', pinned: !!c.pinned }));
+  S.data.customers.forEach((c) => Object.assign(add(c.name || c.id), { contact: c.contact || '', note: c.note || '', pinned: !!c.pinned, docId: c.id }));
   S.data.licenses.forEach((k) => k.label && add(k.label).keys.push(k));
   const first = (c) => Math.min(...c.keys.map((k) => k.createdAt || 0), 9e15);
   [...map.values()].sort((a, b) => first(a) - first(b) || a.name.localeCompare(b.name, 'vi')).forEach((c, i) => (c.code = 'KH-' + String(i + 1).padStart(3, '0')));
@@ -623,7 +623,7 @@ function renderDrawer() {
     <h2>KEY đang hoạt động</h2><ul class="lines">${live.map((k) => h`<li><span>${k.key}</span>${k.isLifetime ? h`<span class="tag active">Vĩnh viễn</span>` : expiry(k.expiresAt || 0)}</li>`)}${!live.length && h`<li class="mut">Không có</li>`}</ul>
     ${can('revenue') && h`<h2>Lịch sử mua hàng</h2><ul class="lines">${pays.slice(0, 20).map((p) => h`<li><span>${dt(p.at)}<div class="mut">${p.key}${p.refunded ? ' · đã hoàn' : ''}</div></span><b>${money(p.amount)}</b></li>`)}${!pays.length && h`<li class="mut">Chưa có</li>`}</ul>`}
     ${can('customers', 'edit') && h`<form data-form="note"><h2>Ghi chú nhanh</h2><textarea name="note" maxlength="500" rows="3">${c.note}</textarea><button class="btn pri">Lưu ghi chú</button></form>`}
-    <div class="row">${can('keys', 'create') && btn('newfor', c.id, '+ Tạo KEY', 'pri')}${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', '', !c.keys.length)}${S.sup && btn('cundo', c.id, '↶ Hoàn cộng giờ', 'warn', !lastKey(c))}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ VIP' : 'Đặt VIP')}`}</div></aside>`.s;
+    <div class="row">${can('keys', 'create') && btn('newfor', c.id, '+ Tạo KEY', 'pri')}${can('customers', 'hours') && btn('hours', c.id, '+ Giờ', '', !c.keys.length)}${S.sup && btn('cundo', c.id, '↶ Hoàn cộng giờ', 'warn', !lastKey(c))}${btn('ckeys', c.id, 'Xem KEY')}${can('revenue') && btn('history', c.id, 'Lịch sử mua')}${can('customers', 'edit') && h`${btn('cust', c.id, 'Sửa')}${btn('pin', c.id, c.pinned ? 'Bỏ VIP' : 'Đặt VIP')}`}${S.sup && btn('delcust', c.id, 'Xóa khách hàng', 'bad')}</div></aside>`.s;
 }
 
 /* ---------- command palette ---------- */
@@ -887,6 +887,34 @@ const ACT = {
   bell: () => { if (S.data.accessRequests.length && S.sup) ACT.page('perms'); else ACT.go('soon'); },
   more: () => open({ title: 'Tất cả mục', body: h`<div class="more">${PAGES.filter((p) => allowed(p[0])).map((p) => h`<button type="button" class="btn" data-act="page" data-id="${p[0]}">${ic(p[0])}${p[1]}</button>`)}</div>` }),
   detail: (id) => { S.drawer = id; render(); },
+  delcust: (id) => {
+    if (!S.sup) return toast('Chỉ Super Admin mới được xóa khách hàng.');
+    const c = customers().find((x) => x.id === id);
+    if (!c) return toast('Không tìm thấy khách hàng.');
+    const pays = S.data.payments.filter((p) => custId(p.customer || '') === c.id || c.keys.some((k) => k.key === p.key));
+    open({ title: 'Chọn cách xóa khách hàng', body: h`<p><b>${c.name}</b></p><p>Khách hàng hiện có <b>${c.keys.length} KEY</b> và <b>${pays.length} giao dịch</b>.</p><p class="tag expiring" style="white-space:normal">Thao tác xóa không thể tự hoàn tác. Hãy chọn đúng phạm vi trước khi tiếp tục.</p><div class="row">${btn('delcustprofile', id, 'Chỉ xóa hồ sơ')}${btn('delcustall', id, 'Xóa toàn bộ dữ liệu', 'bad')}</div>` });
+  },
+  delcustprofile: (id) => {
+    if (!S.sup) return toast('Không đủ quyền.');
+    const c = customers().find((x) => x.id === id);
+    if (!c) return toast('Không tìm thấy khách hàng.');
+    confirmDlg('Xác nhận xóa hồ sơ?', `Xóa hồ sơ ${c.name}? Chỉ xóa thông tin khách hàng; ${c.keys.length} KEY và lịch sử giao dịch vẫn được giữ nguyên. Khách hàng vẫn có thể xuất hiện lại nếu còn KEY gắn tên.`, 'Xóa hồ sơ', () => run(() => store.del('customers', c.docId || c.id), `Super Admin đã xóa hồ sơ khách hàng ${c.name}`), 'bad');
+  },
+  delcustall: (id) => {
+    if (!S.sup) return toast('Không đủ quyền.');
+    const c = customers().find((x) => x.id === id);
+    if (!c) return toast('Không tìm thấy khách hàng.');
+    const keys = c.keys;
+    const keyIds = new Set(keys.map((k) => k.key));
+    const pays = S.data.payments.filter((p) => custId(p.customer || '') === c.id || keyIds.has(p.key));
+    confirmDlg('CẢNH BÁO: Xóa toàn bộ khách hàng?', `Bạn sắp xóa vĩnh viễn ${c.name}, gồm hồ sơ, ${keys.length} KEY và ${pays.length} giao dịch liên quan. KEY đã xóa sẽ không thể kích hoạt; lịch sử giao dịch cũng mất khỏi báo cáo doanh thu. Thao tác không thể hoàn tác.`, 'Xóa toàn bộ', () => run(async () => {
+      const ops = [['delete', 'customers', c.docId || c.id]];
+      keys.forEach((k) => ops.push(['delete', 'licenses', k.id]));
+      pays.forEach((p) => ops.push(['delete', 'payments', p.id]));
+      for (let i = 0; i < ops.length; i += 400) await store.batch(ops.slice(i, i + 400));
+      S.drawer = null;
+    }, `Super Admin đã xóa toàn bộ dữ liệu khách hàng ${c.name} (${keys.length} KEY, ${pays.length} giao dịch)`, 'bad');
+  },
   dclose: () => { S.drawer = null; render(); },
   newfor: (id) => createDialog('', customers().find((c) => c.id === id)?.name || ''),
   light: () => { setPref('theme', ''); render(); },
