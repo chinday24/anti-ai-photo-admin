@@ -98,7 +98,8 @@ const colName = (c) => (c === 'licenses' ? product().col : c === 'trials' ? prod
 async function firebaseStore() {
   const base = 'https://www.gstatic.com/firebasejs/11.6.1/';
   const [A, au, F] = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map((f) => import(base + f)));
-  const app = A.getApps().find((x) => x.name === '[DEFAULT]') || A.initializeApp(CFG);\n  const auth = au.getAuth(app), db = F.getFirestore(app, DB_ID);
+  const app = A.getApps().find((x) => x.name === '[DEFAULT]') || A.initializeApp(CFG);
+  const auth = au.getAuth(app), db = F.getFirestore(app, DB_ID);
   const enc = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v?.__now ? F.serverTimestamp() : v?.__ts !== undefined ? F.Timestamp.fromMillis(v.__ts) : v]));
   // gọi API trên Cloudflare Worker (worker/lib.js) kèm ID token của người đang đăng nhập
   const api = async (path, payload) => {
