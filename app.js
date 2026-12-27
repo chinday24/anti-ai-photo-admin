@@ -93,7 +93,7 @@ let store;
 // One admin, two products: Auto Lịch keys live in their own collection
 const PRODUCTS = { photo: { name: 'Anti AI Photo', col: 'licenses', trials: 'trials', trialHours: 1, prefix: 'AAP' }, lich: { name: 'Auto Lịch', col: 'licenses_lich', trials: 'trials_lich', trialHours: 3, prefix: 'LICH' } };
 const product = () => PRODUCTS[S.product] || PRODUCTS.photo;
-const colName = (c) => (c === 'licenses' ? product().col : c === 'trials' ? product().trials : c);
+const colName = (c) => (c === 'otherKeys' ? PRODUCTS[S.product === 'lich' ? 'photo' : 'lich'].col : c === 'licenses' ? product().col : c === 'trials' ? product().trials : c);
 
 async function firebaseStore() {
   const base = 'https://www.gstatic.com/firebasejs/11.6.1/';
@@ -327,7 +327,7 @@ async function run(fn, done, undo) {
 const lastPay = (key) => S.data.payments.filter((p) => p.key === key && !p.refunded && (p.hours > 0 || p.lifetime)).sort((a, b) => b.at - a.at)[0];
 // key của khách có lần cộng giờ mới nhất chưa hoàn
 const lastKey = (c) => c.keys.filter((k) => lastPay(k.key)).sort((a, b) => lastPay(b.key).at - lastPay(a.key).at)[0];
-const payOp = (p) => ['set', 'payments', uid(), { ...p, by: S.user.uid, byEmail: S.user.email, at: NOW, refunded: false }];
+const payOp = (p) => ['set', 'payments', uid(), { ...p, product: S.product === 'lich' ? 'lich' : 'photo', by: S.user.uid, byEmail: S.user.email, at: NOW, refunded: false }];
 function csv(name, rows) {
   const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
   download(name + '.csv', '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
@@ -340,7 +340,17 @@ function download(name, text, type) {
 
 /* ---------- list filtering / sorting ---------- */
 // SortHeader dùng chung cho mọi bảng: S.sort[bảng] = [cột, 1 | -1]. Mỗi bảng chỉ có một cột đang xếp.
-const paidBy = (c) => S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).reduce((a, p) => a + p.amount, 0);
+// Phần mềm của một giao dịch: giao dịch cũ không ghi sẵn thì suy ra từ KEY
+const payProduct = (p) => p.product || (S.data.licenses.some((k) => k.key === p.key) ? (S.product === 'lich' ? 'lich' : 'photo') : String(p.key || '').startsWith('LICH') ? 'lich' : 'photo');
+const custPays = (id) => S.data.payments.filter((p) => custId(p.customer || '') === id && payProduct(p) === (S.product === 'lich' ? 'lich' : 'photo'));
+// Chỉ xoá giao dịch chắc chắn thuộc phần mềm đang chọn; không rõ thì giữ lại
+const payToDelete = (p, c) => {
+  const mine = S.product === 'lich' ? 'lich' : 'photo';
+  if (p.product && p.product !== mine) return false;
+  if (c.keys.some((k) => k.key === p.key)) return true;
+  return custId(p.customer || '') === c.id && (p.product === mine || String(p.key || '').startsWith(product().prefix + '-'));
+};
+const paidBy = (c) => custPays(c.id).filter((p) => !p.refunded).reduce((a, p) => a + p.amount, 0);
 const hoursOf = (p) => p.lifetime ? Infinity : p.hours || 0;
 const span0 = (p) => p.hours || Infinity; // Vĩnh viễn dài nhất
 const SORT = {
@@ -409,7 +419,7 @@ function ago(ms) {
   const m = Math.max(1, Math.round((Date.now() - ms) / 6e4));
   return m < 60 ? `${m} phút trước` : m < 1440 ? `${Math.floor(m / 60)} giờ trước` : m < 2880 ? 'Hôm qua' : m < 10080 ? `${Math.floor(m / 1440)} ngày trước` : m < 43200 ? `${Math.floor(m / 10080)} tuần trước` : new Date(ms).toLocaleDateString('vi-VN');
 }
-const lastBuy = (c) => Math.max(0, ...S.data.payments.filter((p) => !p.refunded && custId(p.customer || '') === c.id).map((p) => p.at));
+const lastBuy = (c) => Math.max(0, ...custPays(c.id).filter((p) => !p.refunded).map((p) => p.at));
 const smartTable = (cls, head, rows, empty = 'Chưa có dữ liệu') => h`<div class="card tw smart ${cls}"><table><thead><tr>${head}</tr></thead><tbody>${rows.length ? rows : h`<tr><td colspan="${head.length}" class="mut c-empty"><div class="empty">${filtered() ? h`Không có kết quả phù hợp bộ lọc.${btn('clear', '', 'Xóa bộ lọc')}` : empty}</div></td></tr>`}</tbody></table></div>`;
 const counted = (items) => chips(items.map(([v, t, n]) => [v, t, h`(${n.toLocaleString('vi-VN')})`]));
 const ACCENTS = ['#2563eb', '#0d8a72', '#7c4fd6', '#d97706', '#db2777', '#475569'];
@@ -475,7 +485,7 @@ const VIEW = {
     ${smartTable('t-keys', [h`<th><input type="checkbox" data-act="all" aria-label="Chọn tất cả" ${list.length && list.every((k) => S.sel.has(k.id)) ? 'checked' : ''}></th>`, th('Mã KEY', 'keys.key'), th('Khách hàng', 'keys.cust'), th('Thời hạn còn lại', 'keys.exp'), th('Trạng thái', 'keys.state'), th('Thao tác')], list.map((k) => {
       const hs = health(k), dev = k.boundDevices || [], on = S.sel.has(k.id);
       return h`<tr class="${on ? 'picked' : ''}"><td class="c-pick"><input type="checkbox" data-act="pick" data-id="${k.id}" aria-label="Chọn ${k.key}" ${on ? 'checked' : ''}></td>
-      <td class="c-main"><b>${S.hide ? k.key.slice(0, 4) + '-••••-••••' : k.key}</b><div class="mut">${dev.length}/${k.maxDevices || 1} máy${dev[0] ? ' · ' + dev[0] : ''}</div></td>
+      <td class="c-main"><b>${S.hide ? k.key.slice(0, 4) + '-••••-••••' : k.key}</b><div class="mut">${dev.length}/${k.maxDevices || 1} máy${dev[0] ? ' · ' + dev[0] : ''}</div>${k.lastUsedAt && h`<div class="mut">Gần nhất: ${dt(k.lastUsedAt)}</div>`}</td>
       <td class="c-cust">${k.label || '—'}<div class="mut">${contactOf(k.label)}</div></td>
       <td class="c-exp">${k.isLifetime ? h`<span class="tag active">Vĩnh viễn</span>` : expiry(k.expiresAt || 0)}</td>
       <td class="c-state"><span class="tag ${soon(k) ? 'expiring' : hs === 'expiring' ? 'active' : hs}">${soon(k) ? 'Sắp hết hạn' : hs === 'active' || hs === 'expiring' ? 'Đang hoạt động' : STATE_TEXT[hs]}</span></td>
@@ -622,7 +632,7 @@ function renderDrawer() {
   if (box.dataset.id === c.id && box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
   box.dataset.id = c.id;
   const live = c.keys.filter((k) => ['active', 'expiring'].includes(health(k)));
-  const pays = S.data.payments.filter((p) => custId(p.customer || '') === c.id && (S.sup || p.by === S.user.uid)).sort((a, b) => b.at - a.at);
+  const pays = custPays(c.id).filter((p) => S.sup || p.by === S.user.uid).sort((a, b) => b.at - a.at);
   box.innerHTML = h`<aside class="drawer" role="dialog" aria-label="Chi tiết khách hàng"><div class="row"><h2>${c.pinned ? '★ ' : ''}${c.name}</h2><span class="sp"></span>${btn('dclose', '', 'Đóng')}</div><div class="mut">${c.code} · ${c.contact || 'Chưa có liên hệ'}</div>
     ${can('revenue') && h`<div>Tổng chi tiêu<div class="price">${money(paidBy(c))}</div></div>`}
     <h2>KEY đang hoạt động</h2><ul class="lines">${live.map((k) => h`<li><span>${k.key}</span>${k.isLifetime ? h`<span class="tag active">Vĩnh viễn</span>` : expiry(k.expiresAt || 0)}</li>`)}${!live.length && h`<li class="mut">Không có</li>`}</ul>
@@ -901,8 +911,8 @@ const ACT = {
     if (!S.sup) return toast('Chỉ Super Admin mới được xóa khách hàng.');
     const c = customers().find((x) => x.id === id);
     if (!c) return toast('Không tìm thấy khách hàng.');
-    const pays = S.data.payments.filter((p) => custId(p.customer || '') === c.id || c.keys.some((k) => k.key === p.key));
-    open({ title: 'Chọn cách xóa khách hàng', body: h`<p><b>${c.name}</b></p><p>Khách hàng hiện có <b>${c.keys.length} KEY</b> và <b>${pays.length} giao dịch</b>.</p><p class="tag expiring" style="white-space:normal">Thao tác xóa không thể tự hoàn tác. Hãy chọn đúng phạm vi trước khi tiếp tục.</p><div class="row">${btn('delcustprofile', id, 'Chỉ xóa hồ sơ')}${btn('delcustall', id, 'Xóa toàn bộ dữ liệu', 'bad')}</div>` });
+    const pays = S.data.payments.filter((p) => payToDelete(p, c));
+    open({ title: 'Chọn cách xóa khách hàng', body: h`<p><b>${c.name}</b></p><p>Khách hàng hiện có <b>${c.keys.length} KEY</b> và <b>${pays.length} giao dịch</b>.</p><p class="tag expiring" style="white-space:normal">Thao tác xóa không thể tự hoàn tác. Hãy chọn đúng phạm vi trước khi tiếp tục.</p><div class="row">${btn('delcustprofile', id, 'Chỉ xóa hồ sơ')}${btn('delcustall', id, `Xóa dữ liệu ${product().name}`, 'bad')}</div>` });
   },
   delcustprofile: (id) => {
     if (!S.sup) return toast('Không đủ quyền.');
@@ -910,20 +920,22 @@ const ACT = {
     if (!c) return toast('Không tìm thấy khách hàng.');
     confirmDlg('Xác nhận xóa hồ sơ?', `Xóa hồ sơ ${c.name}? Chỉ xóa thông tin khách hàng; ${c.keys.length} KEY và lịch sử giao dịch vẫn được giữ nguyên. Khách hàng vẫn có thể xuất hiện lại nếu còn KEY gắn tên.`, 'Xóa hồ sơ', () => run(() => store.del('customers', c.docId || c.id), `Super Admin đã xóa hồ sơ khách hàng ${c.name}`), 'bad');
   },
-  delcustall: (id) => {
+  delcustall: async (id) => {
     if (!S.sup) return toast('Không đủ quyền.');
     const c = customers().find((x) => x.id === id);
     if (!c) return toast('Không tìm thấy khách hàng.');
-    const keys = c.keys;
-    const keyIds = new Set(keys.map((k) => k.key));
-    const pays = S.data.payments.filter((p) => custId(p.customer || '') === c.id || keyIds.has(p.key));
-    confirmDlg('CẢNH BÁO: Xóa toàn bộ khách hàng?', `Bạn sắp xóa vĩnh viễn ${c.name}, gồm hồ sơ, ${keys.length} KEY và ${pays.length} giao dịch liên quan. KEY đã xóa sẽ không thể kích hoạt; lịch sử giao dịch cũng mất khỏi báo cáo doanh thu. Thao tác không thể hoàn tác.`, 'Xóa toàn bộ', () => run(async () => {
-      const ops = [['delete', 'customers', c.docId || c.id]];
+    let other;
+    try { other = await store.list('otherKeys'); } catch { return toast('Chưa đọc được KEY của phần mềm kia nên chưa xóa gì.'); }
+    const keys = c.keys, name = product().name;
+    const pays = S.data.payments.filter((p) => payToDelete(p, c));
+    const keep = other.some((k) => k.label && custId(k.label) === c.id) || S.data.payments.some((p) => custId(p.customer || '') === c.id && !pays.includes(p));
+    confirmDlg(`CẢNH BÁO: Xóa dữ liệu ${name} của khách?`, `Bạn sắp xóa vĩnh viễn ${keys.length} KEY và ${pays.length} giao dịch ${name} của ${c.name}. ${keep ? 'Hồ sơ khách được GIỮ LẠI vì còn dữ liệu khác.' : 'Hồ sơ khách cũng bị xóa.'} KEY đã xóa sẽ không thể kích hoạt. Thao tác không thể hoàn tác.`, 'Xóa dữ liệu', () => run(async () => {
+      const ops = keep ? [] : [['delete', 'customers', c.docId || c.id]];
       keys.forEach((k) => ops.push(['delete', 'licenses', k.id]));
       pays.forEach((p) => ops.push(['delete', 'payments', p.id]));
       for (let i = 0; i < ops.length; i += 400) await store.batch(ops.slice(i, i + 400));
       S.drawer = null;
-    }, `Super Admin đã xóa toàn bộ dữ liệu khách hàng ${c.name} (${keys.length} KEY, ${pays.length} giao dịch)`), 'bad');
+    }, `Đã xóa dữ liệu ${name} của ${c.name} (${keys.length} KEY, ${pays.length} giao dịch)`), 'bad');
   },
   dclose: () => { S.drawer = null; render(); },
   newfor: (id) => createDialog('', customers().find((c) => c.id === id)?.name || ''),
@@ -969,7 +981,7 @@ const ACT = {
   step: (id) => { const f = $('#modal form'); if (f.life.value) return; f.hours.value = Math.max(1, digits(f.hours.value) + Number(id)); sync(f, 'hours'); },
   addpay: () => paymentDialog(),
   history: (id) => {
-    const c = customers().find((x) => x.id === id), list = S.data.payments.filter((p) => custId(p.customer || '') === id && (S.sup || p.by === S.user.uid)).sort((a, b) => b.at - a.at), ok = list.filter((p) => !p.refunded);
+    const c = customers().find((x) => x.id === id), list = custPays(id).filter((p) => S.sup || p.by === S.user.uid).sort((a, b) => b.at - a.at), ok = list.filter((p) => !p.refunded);
     open({ redraw: () => ACT.history(id), title: `Lịch sử mua · ${c.name} (${c.code})`, wide: true, body: h`<p><b>Tổng đã mua: ${ok.reduce((a, p) => a + (p.hours || 0), 0)} giờ · Tổng đã trả: ${money(ok.reduce((a, p) => a + p.amount, 0))}</b></p>${table([th('Ngày', 'bought.at'), th('Mã key', 'bought.key'), th('Loại', 'bought.kind'), th('Số giờ', 'bought.hours'), th('Số tiền', 'bought.amount'), th('Người cộng', 'bought.by')], sorted('bought', list).map((p) => h`<tr><td>${dt(p.at)}</td><td>${p.key}</td><td>${kind(p)}${p.refunded ? ' (hoàn tiền)' : ''}</td><td>${p.lifetime ? 'Vĩnh viễn' : p.hours + ' giờ'}</td><td>${money(p.amount)}</td><td>${p.byEmail}</td></tr>`))}` });
   },
   new: (id) => createDialog(id ? byId('trials', id)?.machineId || id : ''),
