@@ -401,8 +401,8 @@ function keyList() {
 const contactOf = (name) => S.data.customers.find((c) => custId(c.name || c.id) === custId(name || ''))?.contact || '';
 const keyOfMachine = (m) => S.data.licenses.find((k) => (k.boundDevices || []).includes(m));
 const converted = (t) => Boolean(keyOfMachine(t.machineId || t.id));
-const MACHINE_ONLINE_MS = 3 * 60 * 1000;
-const machineOnline = (t) => Boolean(t.lastSeenAt && Date.now() - t.lastSeenAt <= MACHINE_ONLINE_MS);
+const onlineMinutes = () => (S.product === 'lich' ? 11 : 3); // Auto Lịch báo mỗi 5 phút
+const machineOnline = (t) => Boolean(t.lastSeenAt && Date.now() - t.lastSeenAt <= onlineMinutes() * 60 * 1000);
 const TRIAL_FILTER = { active: (t) => !converted(t) && trialState(t) === 'active', pending: (t) => !converted(t) && trialState(t) === 'pending', expired: (t) => !converted(t) && trialState(t) === 'expired', done: converted, blocked: (t) => trialState(t) === 'blocked', online: machineOnline, offline: (t) => !machineOnline(t) };
 function ago(ms) {
   if (!ms) return '—';
@@ -501,7 +501,7 @@ const VIEW = {
     const picked = list.filter((t) => S.sel.has(t.id));
     const onlineCount = all.filter(machineOnline).length;
     return h`${counted([['', 'Tất cả máy', all.length], ...[['online', 'Đang online', onlineCount], ['offline', 'Offline', all.length - onlineCount], ...(lich ? [['pending', 'Chưa mở thử', all.filter(TRIAL_FILTER.pending).length]] : []), ['active', 'Đang dùng thử', all.filter(TRIAL_FILTER.active).length], ['expired', 'Hết giờ', all.filter(TRIAL_FILTER.expired).length], ['done', 'Đã chuyển KEY', all.filter(TRIAL_FILTER.done).length], ['blocked', 'Đã khoá', all.filter(TRIAL_FILTER.blocked).length]].map(([v, t, n]) => [v, t, n])])}
-    <div class="banner">Lịch sử máy được giữ lại trong hệ thống. Online = có tín hiệu trong 3 phút gần nhất. Anti AI Photo: ${PRODUCTS.photo.trialHours} giờ • Lịch Pro: ${PRODUCTS.lich.trialHours} giờ.</div>
+    <div class="banner">Lịch sử máy được giữ lại trong hệ thống. Online = có tín hiệu trong ${onlineMinutes()} phút gần nhất. Anti AI Photo: ${PRODUCTS.photo.trialHours} giờ • Lịch Pro: ${PRODUCTS.lich.trialHours} giờ.</div>
     <div class="row filters">${search('Tìm theo mã máy hoặc cấu hình')}</div>
     ${picked.length > 0 && can('trials', 'lock') && h`<div class="bulkbar" role="toolbar" aria-label="Thao tác hàng loạt"><span>Đã chọn ${picked.length} máy</span>${btn('tbulk', '', 'Khoá máy')}${btn('bclear', '', '✕ Hủy')}</div>`}
     ${smartTable('t-trials', [h`<th><input type="checkbox" data-act="tall" aria-label="Chọn tất cả" ${list.length && picked.length === list.length ? 'checked' : ''}></th>`, th('Mã máy (CPU ID)', 'trials.machine'), th('Sản phẩm'), th('Trạng thái máy'), th('Dùng thử'), th('Số file đã xuất'), th('Thao tác')], list.map((t) => {
