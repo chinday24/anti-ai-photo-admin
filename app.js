@@ -23,7 +23,7 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const fmtVal = (v) => Array.isArray(v) ? v.map(fmtVal).join('') : v instanceof Safe ? v.s : v === false || v == null ? '' : esc(v);
 const h = (s, ...v) => new Safe(s.reduce((o, p, i) => o + p + (i < v.length ? fmtVal(v[i]) : ''), ''));
 
-const ICON = {
+const ICON = { x: 'M6 6l12 12M18 6L6 18', swap: 'M7 7h13l-3-3M17 17H4l3 3', theme: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z', filter: 'M4 5h16l-6 7v6l-4 2v-8z',
   more3: 'M5 12h.01M12 12h.01M19 12h.01', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', chip: 'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   revBox:'M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
   revPie:'M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z',
@@ -575,10 +575,10 @@ const VIEW = {
     const m = S.data.admins.find((a) => a.id === S.member);
     if (m) {
       const p = m.perms || DEFAULT_PERMS;
-      return h`<div class="row">${btn('back', '', '‹ Quay lại')}</div><div class="card row"><b>${uname(m.email)}</b><span class="mut">Admin phụ</span>${accKind(m)}${staffTag(m)}<span class="sp"></span>${btn('staffpass', m.id, 'Đổi mật khẩu', 'pri')}${!isUserAcc(m.email) && btn('sendreset', m.id, 'Gửi link đặt lại MK')}${btn('lockstaff', m.id, m.disabled ? 'Mở khoá' : 'Khoá', m.disabled ? '' : 'bad')}${btn('revoke', m.id, 'Thu hồi quyền', 'bad')}</div>
-      <form class="card" data-form="perms"><div class="row" style="padding-bottom:10px"><h2 style="margin:0">Quyền được dùng</h2><span class="tag ${presetOf(p) ? 'active' : 'expiring'}" id="presetNow">${presetOf(p)?.[1] || 'Tuỳ chỉnh'}</span><span class="sp"></span>
+      return h`<div class="row">${btn('back', '', '‹ Quay lại')}</div><div class="card member"><div class="who3"><span class="avatar">${(uname(m.email) || '?').slice(0, 1).toUpperCase()}</span><div><b>${uname(m.email)} <span class="mut">Admin phụ</span></b><div class="row">${accKind(m)}${staffTag(m)}</div></div></div><div class="actions">${btn('staffpass', m.id, 'Đổi mật khẩu', 'pri')}${!isUserAcc(m.email) && btn('sendreset', m.id, 'Gửi link đặt lại MK')}${btn('lockstaff', m.id, m.disabled ? 'Mở khoá' : 'Khoá', m.disabled ? '' : 'bad')}${btn('revoke', m.id, 'Thu hồi quyền', 'bad')}</div></div>
+      <form class="permform" data-form="perms"><div class="card"><div class="row" style="padding-bottom:10px"><h2 style="margin:0">Quyền được dùng</h2><span class="tag ${presetOf(p) ? 'active' : 'expiring'}" id="presetNow">${presetOf(p)?.[1] || 'Tuỳ chỉnh'}</span><span class="sp"></span>
       <div class="presets"><span class="mut">Mẫu phân quyền nhanh:</span>${PRESETS.map(([id, name, desc, , icon]) => h`<button type="button" class="preset ${presetOf(p)?.[0] === id ? 'on' : ''}" data-act="preset" data-id="${id}" title="${desc}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg>${name}</button>`)}<span class="preset custom ${presetOf(p) ? '' : 'on'}" data-preset="custom" title="Tự tick từng quyền theo ý bạn — tự sáng khi khác mọi mẫu."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Tuỳ chỉnh</span><button type="button" class="preset clear" data-act="clearperms" title="Bỏ tick tất cả quyền (nhân viên sẽ không thấy mục nào)."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>Xoá hết</button></div></div>
-      ${Object.entries(MATRIX).map(([sec, acts]) => h`<div class="row" style="padding:9px 0;border-top:1px solid var(--soft)"><b style="width:110px">${PAGES.find((x) => x[0] === sec)[1]}</b>${Object.entries(acts).map(([a, t]) => h`<label class="row"><input type="checkbox" name="${sec}.${a}" ${p[sec]?.[a] ? 'checked' : ''}>${t}</label>`)}</div>`)}<p class="mut">Tắt "Xem" sẽ ẩn mục và tắt mọi quyền trong mục. Quyền này ẩn/hiện nút trên trang; muốn chặn cả ở máy chủ cần siết Firestore Rules.</p><button class="btn pri">Lưu quyền</button></form>`;
+      </div>${Object.entries(MATRIX).map(([sec, acts]) => h`<details class="card pgroup" open><summary>${ic(sec)}<b>${PAGES.find((x) => x[0] === sec)[1]}</b></summary><div class="checks">${Object.entries(acts).map(([a, t]) => h`<label><input type="checkbox" name="${sec}.${a}" ${p[sec]?.[a] ? 'checked' : ''}>${t}</label>`)}</div></details>`)}<p class="mut note">Tắt "Xem" sẽ ẩn mục và tắt mọi quyền trong mục. Quyền này ẩn/hiện nút trên trang; muốn chặn cả ở máy chủ cần siết Firestore Rules.</p><button class="btn pri save">Lưu quyền</button></form>`;
     }
     return h`${S.data.accessRequests.map((r) => h`<div class="card row"><b>Yêu cầu truy cập</b><span>${uname(r.email)}</span><span class="sp"></span>${btn('dismiss', r.id, 'Bỏ qua')}${btn('grant', r.id, 'Cấp quyền', 'pri')}</div>`)}
     ${invites().map((e) => h`<div class="card row"><b>Đang chờ</b><span>${e}</span><span class="mut">Đã gửi link đặt mật khẩu — nhân viên đăng nhập 1 lần là tự được cấp quyền</span><span class="sp"></span>${btn('resendinvite', e, 'Gửi lại link')}${btn('cancelinvite', e, 'Huỷ mời', 'bad')}</div>`)}
@@ -612,6 +612,7 @@ function loginView() {
 
 const productSwitch = () => Object.entries(PRODUCTS).map(([id, p]) => h`<button type="button" class="btn chip ${S.product === id ? 'on' : ''}" data-act="product" data-id="${id}" aria-pressed="${S.product === id}">${p.name}</button>`);
 function headAction() {
+  if (S.page === 'trials') return h`<button type="button" class="btn sq findbtn" data-act="findq" aria-label="Tìm và lọc máy">${ic('filter')}</button>`;
   if (S.page === 'keys' && can('keys', 'create')) return btn('new', '', '+ Tạo KEY mới', 'pri');
   if (S.page === 'customers') return h`${can('customers', 'export') && btn('xcust', '', 'Xuất Excel', 'ok')}${can('customers', 'edit') && btn('cust', '', '+ Thêm khách', 'pri')}`;
   return '';
@@ -645,29 +646,37 @@ function renderDrawer() {
 function commands() {
   const go = (page, q = '') => () => { ACT.page(page); S.q = q; render(); };
   return [
-    can('keys', 'create') && { label: 'Tạo KEY mới', hint: 'N', run: () => createDialog() },
-    { label: `Chuyển sang ${PRODUCTS[S.product === 'lich' ? 'photo' : 'lich'].name}`, run: () => ACT.product(S.product === 'lich' ? 'photo' : 'lich') },
-    { label: 'Đổi giao diện Sáng / Tối', run: () => ACT.theme() },
-    S.sup && { label: 'Mở Nhật ký hệ thống (Audit Log)', run: go('logs') },
-    ...PAGES.filter((p) => allowed(p[0])).map((p) => ({ label: p[1], hint: 'Trang', run: go(p[0]) })),
-    ...(can('keys') ? S.data.licenses.map((k) => ({ label: `${k.key} • ${k.label || '—'}`, hint: 'KEY', find: (k.boundDevices || []).join(' '), run: go('keys', k.key) })) : []),
-    ...(can('customers') ? customers().map((c) => ({ label: c.name, hint: c.contact || 'Khách hàng', find: c.code, run: () => { ACT.page('customers'); ACT.detail(c.id); } })) : []),
+    can('keys', 'create') && { group: 'quick', icon: 'keys', label: 'Tạo KEY mới', kbd: 'N', run: () => createDialog() },
+    { group: 'quick', icon: 'swap', label: `Chuyển sang ${PRODUCTS[S.product === 'lich' ? 'photo' : 'lich'].name}`, run: () => ACT.product(S.product === 'lich' ? 'photo' : 'lich') },
+    { group: 'quick', icon: 'theme', label: 'Đổi giao diện Sáng / Tối', run: () => ACT.theme() },
+    S.sup && { group: 'quick', icon: 'logs', label: 'Mở Nhật ký hệ thống (Audit Log)', run: go('logs') },
+    ...PAGES.filter((p) => allowed(p[0])).map((p) => ({ group: 'page', icon: p[0], label: p[1], hint: 'Trang', run: go(p[0]) })),
+    ...(can('keys') ? S.data.licenses.map((k) => ({ group: 'data', icon: 'keys', label: `${k.key} • ${k.label || '—'}`, hint: 'KEY', find: (k.boundDevices || []).join(' '), run: go('keys', k.key) })) : []),
+    ...(can('customers') ? customers().map((c) => ({ group: 'data', icon: 'customers', label: c.name, hint: c.contact || 'Khách hàng', find: c.code, run: () => { ACT.page('customers'); ACT.detail(c.id); } })) : []),
   ].filter(Boolean);
 }
 function openPalette() {
   if (!S.admin || $('.cmd-backdrop') || S.dlg) return;
   const all = commands(), box = document.createElement('div');
   box.className = 'cmd-backdrop';
-  box.innerHTML = '<div class="cmd-box" role="dialog" aria-label="Tìm nhanh"><input class="cmd-input" placeholder="Tìm KEY, khách hàng, lệnh nhanh…" aria-label="Tìm nhanh"><div class="cmd-list"></div></div>';
-  const input = box.querySelector('input'), list = box.querySelector('.cmd-list');
+  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+  box.innerHTML = h`<div class="cmd-box" role="dialog" aria-modal="true" aria-label="Tìm nhanh"><div class="cmd-top"><div class="cmd-field">${ic('search')}<input class="cmd-input" placeholder="Tìm KEY, khách hàng, lệnh nhanh…" aria-label="Tìm nhanh" autocomplete="off" enterkeyhint="go"><button type="button" class="cmd-clear" aria-label="Xoá nội dung tìm" hidden>${ic('x')}</button><kbd>${shortcut}</kbd></div><button type="button" class="cmd-close">Đóng</button></div><div class="cmd-list"></div><div class="cmd-foot">Nhấn ↑↓ để di chuyển • Enter để chọn</div></div>`.s;
+  const input = box.querySelector('input'), list = box.querySelector('.cmd-list'), clear = box.querySelector('.cmd-clear');
+  const GROUPS = [['quick', 'Hành động nhanh'], ['page', 'Danh mục trang'], ['data', 'KEY & khách hàng']];
   let at = 0, shownItems = [];
   const draw = () => {
     const q = input.value.trim().toLowerCase();
-    shownItems = all.filter((c) => `${c.label} ${c.hint || ''} ${c.find || ''}`.toLowerCase().includes(q)).slice(0, 12);
+    clear.hidden = !input.value;
+    // nothing typed: actions and pages only; keys and customers appear once searching
+    const hits = all.filter((c) => (q ? `${c.label} ${c.hint || ''} ${c.find || ''}`.toLowerCase().includes(q) : c.group !== 'data'));
+    shownItems = GROUPS.flatMap(([g]) => hits.filter((c) => c.group === g).slice(0, g === 'data' ? 12 : 20));
     at = Math.max(0, Math.min(at, shownItems.length - 1));
-    list.innerHTML = shownItems.length ? h`${shownItems.map((c, i) => h`<div class="cmd-item ${i === at ? 'active' : ''}" data-i="${i}"><span>${c.label}</span><small>${c.hint}</small></div>`)}`.s : '<div class="cmd-item mut">Không tìm thấy</div>';
+    list.innerHTML = shownItems.length ? h`${shownItems.map((c, i) => h`${(!i || shownItems[i - 1].group !== c.group) && h`<div class="cmd-group">${GROUPS.find((g) => g[0] === c.group)[1]}</div>`}<button type="button" class="cmd-item ${i === at ? 'active' : ''}" data-i="${i}">${ic(c.icon)}<span>${c.label}</span>${c.kbd ? h`<kbd>${c.kbd}</kbd>` : c.hint && h`<small>${c.hint}</small>`}</button>`)}`.s : '<div class="cmd-empty">Không tìm thấy</div>';
+    list.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
   };
   const pick = (i) => { const c = shownItems[i]; box.remove(); c?.run(); };
+  clear.onclick = () => { input.value = ''; at = 0; draw(); input.focus(); };
+  box.querySelector('.cmd-close').onclick = () => box.remove();
   input.oninput = () => { at = 0; draw(); };
   input.onkeydown = (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + shownItems.length) % (shownItems.length || 1); draw(); }
@@ -715,7 +724,7 @@ function renderDialog() {
   if (d === shown) return;
   shown = d;
   setTimeout(() => d && sync($('#modal form')), 0);
-  $('#modal').innerHTML = d ? h`<div class="ov"><form class="dlg ${d.wide ? 'wide' : ''}" data-form="dlg" role="dialog" aria-modal="true"><h2>${d.title}</h2>${d.body}<div class="row"><span class="sp"></span><button type="button" class="btn" data-act="close">${d.ok ? 'Huỷ' : 'Đóng'}</button>${d.ok && h`<button class="btn ${d.cls || 'pri'}">${d.ok}</button>`}</div></form></div>`.s : '';
+  $('#modal').innerHTML = d ? h`<div class="ov"><form class="dlg ${d.wide ? 'wide' : ''}" data-form="dlg" role="dialog" aria-modal="true"><div class="dhead"><h2>${d.title}</h2><button type="button" class="dx" data-act="close" aria-label="Đóng">${ic('x')}</button></div>${d.body}<div class="row dfoot"><span class="sp"></span><button type="button" class="btn" data-act="close">${d.ok ? 'Huỷ' : 'Đóng'}</button>${d.ok && h`<button class="btn ${d.cls || 'pri'}">${d.ok}</button>`}</div></form></div>`.s : '';
 }
 const field = (label, name, value = '', attrs = '') => h`<label>${label}<input name="${name}" value="${value}" ${new Safe(attrs)}></label>`;
 const confirmDlg = (title, text, ok, fn, cls = 'bad', reason = false) => open({ title, body: h`<p>${text}</p>${reason && field('Lý do (bắt buộc)', 'reason', '', 'required')}`, ok, cls, submit: fn });
@@ -724,12 +733,13 @@ const confirmDlg = (title, text, ok, fn, cls = 'bad', reason = false) => open({ 
 function timeFields(start = 720) {
   if (!timed().length) return h`<p class="tag expiring" style="white-space:normal">Chưa có bảng giá nên chưa tính được tiền. ${S.sup ? 'Hãy thêm gói giá ở mục Bảng giá.' : 'Hãy báo Super Admin thêm gói giá.'}</p>`;
   // nút chọn nhanh lấy từ mục Bảng giá, đúng thứ tự đã sắp
-  return h`<div class="row">${sortedPlans().filter((p) => p.active !== false && p.price > 0).map((p) => h`<button type="button" class="btn" data-act="dur" data-id="${p.hours ? p.id : 'life'}">${p.name}</button>`)}</div>
-  <div class="row">${[[1, '+1h'], [6, '+6h'], [24, '+24h'], [168, '+7 ngày'], [720, '+30 ngày']].map(([n, t]) => h`<button type="button" class="btn chip" data-act="quick" data-id="${n}">${t}</button>`)}${lifePlan() && h`<button type="button" class="btn chip" data-act="dur" data-id="life">Vĩnh viễn</button>`}</div>
+  const packs = sortedPlans().filter((p) => p.active !== false && p.price > 0);
+  return h`<div class="pills">${packs.map((p) => h`<button type="button" class="pill" data-act="dur" data-id="${p.hours ? p.id : 'life'}" data-hours="${p.hours || ''}">${p.name}</button>`)}${lifePlan() && !packs.some((p) => !p.hours) && h`<button type="button" class="pill" data-act="dur" data-id="life">Vĩnh viễn</button>`}</div>
+  <div class="pills adds"><span class="mut">Cộng nhanh:</span>${[[1, '+1h'], [6, '+6h'], [24, '+24h'], [168, '+7 ngày'], [720, '+30 ngày']].map(([n, t]) => h`<button type="button" class="pill" data-act="quick" data-id="${n}">${t}</button>`)}</div>
   <input type="hidden" name="pack" value="">
   <input type="hidden" name="life" value="">
-  <div><span class="mut">Số giờ</span><div class="row" style="flex-wrap:nowrap"><button type="button" class="btn sq" data-act="step" data-id="-1">−</button><input name="hours" aria-label="Số giờ" inputmode="numeric" value="${start}" style="flex:1;text-align:center"><button type="button" class="btn sq" data-act="step" data-id="1">+</button></div></div>
-  ${field('Số tiền (đ) — nhập tiền thì tự ra số giờ', 'amount', num(priceFor(start)), 'inputmode="numeric" style="font-size:20px;font-weight:700;color:var(--ac)"')}
+  <div class="cols"><div class="f"><span>Số giờ</span><div class="stepper"><button type="button" data-act="step" data-id="-1" aria-label="Bớt 1 giờ">−</button><input name="hours" aria-label="Số giờ" inputmode="numeric" value="${start}"><button type="button" data-act="step" data-id="1" aria-label="Thêm 1 giờ">+</button></div></div>
+  <div class="f"><span>Số tiền (đ)</span><div class="money"><input name="amount" aria-label="Số tiền (đ), nhập tiền thì tự ra số giờ" inputmode="numeric" value="${num(priceFor(start))}"><i>đ</i></div></div></div>
   <p class="guard" data-guard hidden></p><div class="preview"><p data-sum aria-live="polite"></p></div>`;
 }
 // keep the other box, the new expiry and the summary up to date
@@ -740,6 +750,7 @@ function sync(f, from) {
   if (from === 'amount') { const a = digits(f.amount.value); f.amount.value = num(a); f.hours.value = hoursFor(a) || ''; }
   if (from === 'hours') { const n = Math.min(MAXH, digits(f.hours.value)); f.hours.value = n || ''; f.amount.value = num(priceFor(n)); }
   f.hours.disabled = f.amount.disabled = life;
+  const chosen = f.pack.value;
   if (life) { f.hours.value = ''; f.amount.value = num(lifePlan()?.price); }
   const hours = digits(f.hours.value), amount = digits(f.amount.value), qty = f.qty ? (norm(f.custom.value) ? 1 : Math.min(20, Math.max(1, digits(f.qty.value)))) : 1;
   const k = f.key && S.data.licenses.find((x) => x.id === f.key.value);
@@ -753,7 +764,8 @@ function sync(f, from) {
   if (guard) { guard.hidden = Math.abs(gap) <= 0.2; guard.textContent = `⚠ Đơn giá ${gap > 0 ? 'cao hơn' : 'thấp hơn'} giá chuẩn ${Math.round(Math.abs(gap) * 100)}% (chuẩn ${money(standard)}).`; }
   const rate = !life && hours ? ` · ${money(Math.round(amount / hours))}/giờ` : '';
   const out = f.querySelector('[data-sum]');
-  if (out) out.textContent = !life && !hours ? `Số tiền chưa đủ mua 1 giờ (${money(priceFor(1))}).` : `${life ? 'Vĩnh viễn' : durText(hours)}${parts ? ` (${parts})` : ''} · ${money(amount)}${qty > 1 ? ` mỗi key, tổng ${money(amount * qty)}` : ''}${spare}${rate} · Hạn mới: ${until} · Người thu: ${S.user.email}`;
+  f.querySelectorAll('.pill[data-act=dur]').forEach((b) => b.classList.toggle('on', life ? b.dataset.id === 'life' : chosen ? b.dataset.id === chosen : Number(b.dataset.hours) === hours));
+  if (out) out.textContent = !life && !hours ? `Số tiền chưa đủ mua 1 giờ (${money(priceFor(1))}).` : `${life ? 'Vĩnh viễn' : durText(hours)}${parts ? ` (${parts})` : ''} · ${money(amount)}${qty > 1 ? ` mỗi key, tổng ${money(amount * qty)}` : ''}${spare}${rate}\nHạn mới: ${until} · Người thu: ${S.user.email}`;
 }
 function readTime(v) {
   if (!S.data.plans.length) throw new Error('Chưa có bảng giá.');
@@ -778,11 +790,11 @@ function quickUndo(steps) {
   }, 'Đã hoàn tác');
 }
 function createDialog(machine = '', name = '') {
-  open({ title: 'Tạo License Key mới', ok: 'Tạo key', body: h`<b>1. Mã máy (bắt buộc)</b>${field('Mã CPU máy *', 'machine', machine, 'required placeholder="VD: CPU-XXXX-XXXX"')}
-    <b>2. Thông tin khách (không bắt buộc)</b>${field('Tên khách hàng', 'label', name, 'maxlength="120" list="cl"')}<datalist id="cl">${customers().map((c) => h`<option value="${c.name}"></option>`)}</datalist>
-    <div class="row">${field('Số điện thoại', 'phone', '', 'maxlength="30" inputmode="tel"')}${field('Email', 'email', '', 'type="email" maxlength="120"')}</div>
-    <b>3. Dùng trong bao lâu?</b>${timeFields()}
-    <b>4. Mấy máy, mấy key?</b><div class="row">${field('Mỗi key dùng trên mấy máy', 'max', 1, 'type="number" min="1" max="20"')}${field('Cần tạo mấy key', 'qty', 1, 'type="number" min="1" max="20"')}</div>${field('Tự đặt mã key (không bắt buộc)', 'custom')}
+  open({ title: 'Tạo License Key mới', ok: 'Tạo key', body: h`<h3 class="step">1. Mã máy (bắt buộc)</h3>${field('Mã CPU máy *', 'machine', machine, 'required placeholder="VD: CPU-XXXX-XXXX"')}
+    <h3 class="step">2. Thông tin khách (không bắt buộc)</h3>${field('Tên khách hàng', 'label', name, 'maxlength="120" list="cl"')}<datalist id="cl">${customers().map((c) => h`<option value="${c.name}"></option>`)}</datalist>
+    <div class="cols">${field('Số điện thoại', 'phone', '', 'maxlength="30" inputmode="tel" placeholder="09xx xxx xxx"')}${field('Email', 'email', '', 'type="email" maxlength="120" placeholder="email@example.com"')}</div>
+    <h3 class="step">3. Thời hạn sử dụng</h3>${timeFields()}
+    <h3 class="step">4. Mấy máy, mấy key?</h3><div class="cols">${field('Mỗi key dùng trên mấy máy', 'max', 1, 'type="number" min="1" max="20"')}${field('Cần tạo mấy key', 'qty', 1, 'type="number" min="1" max="20"')}</div>${field('Tự đặt mã key (không bắt buộc)', 'custom')}
     <p class="mut">Không nhập tên: hệ thống tự đặt noname_1, noname_2… và cấp mã KH.</p>`,
   submit: (v) => { let summary = ''; const steps = []; return run(async () => {
     const t = readTime(v), custom = norm(v.custom), bound = v.machine.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -904,6 +916,7 @@ const ACT = {
   range: (id) => { S.range = Number(id); render(); },
   tab: (id) => { S.tab = id; render(); },
   palette: () => openPalette(),
+  findq: () => { const q = $('#q'); q?.scrollIntoView({ block: 'center' }); q?.focus(); },
   bell: () => { if (S.data.accessRequests.length && S.sup) ACT.page('perms'); else ACT.go('soon'); },
   more: () => open({ title: 'Tất cả mục', body: h`<div class="more">${PAGES.filter((p) => allowed(p[0])).map((p) => h`<button type="button" class="btn" data-act="page" data-id="${p[0]}">${ic(p[0])}${p[1]}</button>`)}</div>` }),
   detail: (id) => { S.drawer = id; render(); },
