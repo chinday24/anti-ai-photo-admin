@@ -281,7 +281,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && may('keys', 'create', true);
 
       allow update: if isValidLicenseKeyId(keyId)
         && isValidLicenseKey(incoming(), keyId)
@@ -303,13 +303,13 @@ service cloud.firestore {
               'boundDevices',
               'updatedAt'
             ])
+            && mayEditKey()
           )
           || isValidDeviceBindAction(incoming(), existing())
         );
 
       allow delete: if isValidLicenseKeyId(keyId)
-        && isVerifiedUser()
-        && isAdmin();
+        && may('keys', 'delete', true);
     }
 
     // Auto Lịch keys: same rules as /licenses
@@ -361,7 +361,7 @@ service cloud.firestore {
           // Admin may start/reset a trial, adjust its expiry, or change its lock state.
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'cpuLabel', 'startedAt', 'expiresAt', 'trialStarted', 'blocked', 'exportCount', 'updatedAt'
-          ]))
+          ]) && mayEditTrial())
           // A device may start its own pending trial once, if the UI explicitly requests it.
           || (
             ('trialStarted' in existing())
@@ -394,7 +394,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isValidMachineId(machineId) && isAdmin();
+      allow delete: if isValidMachineId(machineId) && may('trials', 'lock', true);
     }
 
     match /licenses_lich/{keyId} {
@@ -410,7 +410,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && may('keys', 'create', true);
 
       allow update: if isValidLicenseKeyId(keyId)
         && isValidLicenseKey(incoming(), keyId)
@@ -432,13 +432,13 @@ service cloud.firestore {
               'boundDevices',
               'updatedAt'
             ])
+            && mayEditKey()
           )
           || isValidDeviceBindAction(incoming(), existing())
         );
 
       allow delete: if isValidLicenseKeyId(keyId)
-        && isVerifiedUser()
-        && isAdmin();
+        && may('keys', 'delete', true);
     }
 
     // ===============================================================
@@ -455,7 +455,7 @@ service cloud.firestore {
         && isValidTrialRecord(incoming(), machineId)
         && incoming().updatedAt == request.time
         && (
-          (isVerifiedUser() && isAdmin())
+          may('trials', 'time', true)
           || (
             incoming().startedAt == request.time
             && incoming().lastSeenAt == request.time
@@ -481,6 +481,7 @@ service cloud.firestore {
               'blocked',
               'updatedAt'
             ])
+            && mayEditTrial()
           )
           || (
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -495,8 +496,7 @@ service cloud.firestore {
         );
 
       allow delete: if isValidMachineId(machineId)
-        && isVerifiedUser()
-        && isAdmin();
+        && may('trials', 'lock', true);
     }
 
     // ===============================================================
@@ -514,14 +514,40 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get(['perms', sec, act], 0) == 1);
     }
 
+    // ===============================================================
+    // Quyền theo từng việc của nhân viên, giống các nút trên trang Admin.
+    // legacy = quyền của tài khoản cũ chưa có trường `perms` (DEFAULT_PERMS trong app.js).
+    // ===============================================================
+    function staffData() { return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data; }
+    function may(sec, act, legacy) {
+      return v2Super() || (v2Staff()
+        && ('perms' in staffData() ? staffData().perms.get(sec, {}).get(act, 0) == 1 : legacy));
+    }
+    function changed(fields) { return incoming().diff(existing()).affectedKeys().hasAny(fields); }
+    // Admin sửa KEY: đổi trường nào thì phải có quyền của việc đó
+    function mayEditKey() {
+      return (!changed(['status']) || may('keys', 'lock', true))
+        && (!changed(['boundDevices']) || may('keys', 'unbind', true))
+        && (!changed(['label', 'maxDevices']) || may('keys', 'create', true))
+        && (!changed(['isLifetime', 'expiresAt', 'durationDays'])
+            || may('keys', 'create', true) || may('customers', 'hours', true));
+    }
+    // Admin sửa máy dùng thử. Đặt lại giờ (người có quyền đổi giờ) được phép mở khoá luôn.
+    function mayEditTrial() {
+      return (!changed(['startedAt', 'expiresAt', 'trialStarted', 'exportCount']) || may('trials', 'time', true))
+        && (!changed(['blocked']) || may('trials', 'lock', true)
+            || (changed(['expiresAt']) && incoming().blocked == false && may('trials', 'time', true)));
+    }
+
     match /customers/{id} {
       allow read: if v2Admin();
-      allow create, update: if v2Admin();
+      allow create, update: if may('customers', 'edit', true) || may('keys', 'create', true);
       allow delete: if v2Super();
     }
     match /payments/{id} {
       allow read: if v2Admin();
-      allow create: if v2Admin() && request.resource.data.by == request.auth.uid
+      allow create: if (may('keys', 'create', true) || may('customers', 'hours', true) || may('revenue', 'view', false))
+                    && request.resource.data.by == request.auth.uid
                     && request.resource.data.amount is number && request.resource.data.amount >= 0;
       allow update, delete: if v2Super();
     }
