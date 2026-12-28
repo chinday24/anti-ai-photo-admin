@@ -790,12 +790,14 @@ function quickUndo(steps) {
   }, 'Đã hoàn tác');
 }
 function createDialog(machine = '', name = '') {
-  open({ title: 'Tạo License Key mới', ok: 'Tạo key', body: h`<h3 class="step">1. Mã máy (bắt buộc)</h3>${field('Mã CPU máy *', 'machine', machine, 'required placeholder="VD: CPU-XXXX-XXXX"')}
-    <h3 class="step">2. Thông tin khách (không bắt buộc)</h3>${field('Tên khách hàng', 'label', name, 'maxlength="120" list="cl"')}<datalist id="cl">${customers().map((c) => h`<option value="${c.name}"></option>`)}</datalist>
-    <div class="cols">${field('Số điện thoại', 'phone', '', 'maxlength="30" inputmode="tel" placeholder="09xx xxx xxx"')}${field('Email', 'email', '', 'type="email" maxlength="120" placeholder="email@example.com"')}</div>
-    <h3 class="step">3. Thời hạn sử dụng</h3>${timeFields()}
-    <h3 class="step">4. Mấy máy, mấy key?</h3><div class="cols">${field('Mỗi key dùng trên mấy máy', 'max', 1, 'type="number" min="1" max="20"')}${field('Cần tạo mấy key', 'qty', 1, 'type="number" min="1" max="20"')}</div>${field('Tự đặt mã key (không bắt buộc)', 'custom')}
-    <p class="mut">Không nhập tên: hệ thống tự đặt noname_1, noname_2… và cấp mã KH.</p>`,
+  open({ title: 'Tạo License Key mới', ok: 'Tạo key', body: h`<div class="key-create">
+    <section class="key-section"><h3 class="step">1. Thiết bị</h3>${field('Mã CPU máy *', 'machine', machine, 'required placeholder="VD: CPU-XXXX-XXXX"')}</section>
+    <section class="key-section"><h3 class="step">2. Thông tin khách hàng</h3>${field('Tên khách hàng', 'label', name, 'maxlength="120" list="cl"')}<datalist id="cl">${customers().map((c) => h`<option value="${c.name}"></option>`)}</datalist>
+      <div class="cols">${field('Số điện thoại', 'phone', '', 'maxlength="30" inputmode="tel" placeholder="09xx xxx xxx"')}${field('Email', 'email', '', 'type="email" maxlength="120" placeholder="email@example.com"')}</div></section>
+    <section class="key-section"><h3 class="step">3. Thời hạn sử dụng</h3>${timeFields()}</section>
+    <section class="key-section"><h3 class="step">4. Số thiết bị và số key</h3><div class="cols">${field('Thiết bị tối đa cho mỗi key', 'max', 1, 'type="number" min="1" max="20"')}${field('Số key cần tạo', 'qty', 1, 'type="number" min="1" max="20"')}</div>${field('Mã key tự đặt (không bắt buộc)', 'custom')}</section>
+    <p class="mut key-hint">Nếu bỏ trống tên khách, hệ thống sẽ tự tạo tên noname_1, noname_2…</p>
+  </div>`,
   submit: (v) => { let summary = ''; const steps = []; return run(async () => {
     const t = readTime(v), custom = norm(v.custom), bound = v.machine.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (!/^[A-Z0-9_-]{8,64}$/.test(bound)) throw new Error('Mã CPU không hợp lệ (8–64 ký tự A-Z, 0-9, -, _).');
@@ -808,7 +810,7 @@ function createDialog(machine = '', name = '') {
       const part = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => chars[b % 32]).join('');
       const key = custom || `${product().prefix}-${part()}-${part()}-${part()}`;
       if (await store.get('licenses', key)) throw new Error(`Key "${key}" đã tồn tại.`);
-      ops.push(['set', 'licenses', key, { key, label, status: 'active', isLifetime: t.lifetime, expiresAt: t.lifetime ? null : TS(Date.now() + t.hours * HOUR), durationDays: Math.floor(t.hours / 24), maxDevices: Math.min(20, Math.max(1, digits(v.max) || 1)), boundDevices: [bound], activatedAt: null, lastUsedAt: null, createdBy: S.user.uid, createdAt: NOW, updatedAt: NOW }]);
+      ops.push(['set', 'licenses', key, { key, label, packageName: t.lifetime ? 'Vĩnh viễn' : (S.data.plans.find((p) => p.id === v.pack)?.name || durText(t.hours)), status: 'active', isLifetime: t.lifetime, expiresAt: t.lifetime ? null : TS(Date.now() + t.hours * HOUR), durationDays: Math.floor(t.hours / 24), maxDevices: Math.min(20, Math.max(1, digits(v.max) || 1)), boundDevices: [bound], activatedAt: null, lastUsedAt: null, createdBy: S.user.uid, createdAt: NOW, updatedAt: NOW }]);
       const pay = payOp({ key, customer: label, hours: t.hours, lifetime: t.lifetime, amount: t.amount });
       ops.push(pay);
       steps.push({ id: key, expiresAt: t.lifetime ? null : ops[ops.length - 2][3].expiresAt.__ts, patch: { status: 'revoked' }, pay: pay[2] });
@@ -1169,7 +1171,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
   if (e.key === 'Escape') {
     if ($('.cmd-backdrop')) $('.cmd-backdrop').remove();
-    else if (S.dlg) close();
+    else if (S.dlg) return; // Hộp nhập key chỉ đóng bằng nút Đóng/Huỷ.
     else if (S.drawer) ACT.dclose();
     return;
   }
