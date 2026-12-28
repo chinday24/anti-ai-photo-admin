@@ -810,7 +810,7 @@ function createDialog(machine = '', name = '') {
       const part = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => chars[b % 32]).join('');
       const key = custom || `${product().prefix}-${part()}-${part()}-${part()}`;
       if (await store.get('licenses', key)) throw new Error(`Key "${key}" đã tồn tại.`);
-      ops.push(['set', 'licenses', key, { key, label, status: 'active', isLifetime: t.lifetime, expiresAt: t.lifetime ? null : TS(Date.now() + t.hours * HOUR), durationDays: Math.floor(t.hours / 24), maxDevices: Math.min(20, Math.max(1, digits(v.max) || 1)), boundDevices: [bound], activatedAt: null, lastUsedAt: null, createdBy: S.user.uid, createdAt: NOW, updatedAt: NOW }]);
+      ops.push(['set', 'licenses', key, { key, label, packageName: t.lifetime ? 'Vĩnh viễn' : (S.data.plans.find((p) => p.id === v.pack)?.name || durText(t.hours)), status: 'active', isLifetime: t.lifetime, expiresAt: t.lifetime ? null : TS(Date.now() + t.hours * HOUR), durationDays: Math.floor(t.hours / 24), maxDevices: Math.min(20, Math.max(1, digits(v.max) || 1)), boundDevices: [bound], activatedAt: null, lastUsedAt: null, createdBy: S.user.uid, createdAt: NOW, updatedAt: NOW }]);
       const pay = payOp({ key, customer: label, hours: t.hours, lifetime: t.lifetime, amount: t.amount });
       ops.push(pay);
       steps.push({ id: key, expiresAt: t.lifetime ? null : ops[ops.length - 2][3].expiresAt.__ts, patch: { status: 'revoked' }, pay: pay[2] });
